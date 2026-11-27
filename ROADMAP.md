@@ -1,0 +1,40 @@
+# Teammate Tracker roadmap
+
+## Status
+
+- Part 1 (logic, double-stack warning, logging build): done. Race test 2 showed the warning firing once, 1 km before the pit entry.
+- Part 2 (the card): done and race-tested (tb4 + nearly solid panel). Drawn the same way as Swofty's own Race Engineer Popup (a hud.slot plus the overlay); Swofty confirmed this counts as the OSD system (27 Nov).
+
+## Launcher updates checked
+
+- **27 Nov: up to 1.10.56.** 1.10.54 keeps add-on HUD editor rows (our card's) when another addon replaces the HUD layout file: raise compat.launcher to >=1.10.54 at release.
+- **26 Nov: up to 1.10.53.** Nothing since 1.10.44 changes live data or overlays (1.10.52 fixed blank overlay text on Linux/Steam Deck).
+
+## Findings
+
+- Teammates share a pit box: the game's garage index is 2 x the team's garage slot + the seat, and the box is garage / 2 (`live::Car::pit_box`, `SWOFTY_LIVE_HAVE_GARAGE`).
+- The game exposes no pit entry position; the addon learns it from where cars enter the pit lane.
+- The UDP team id only arrives when the player has the game's UDP telemetry output on.
+- Project Halo draws its own broadcast cards (your pit stop): the card keeps a TEAMMATE tab and defaults to the left, under the timing tower, clear of Halo, the stock timing panel and the Race Engineer Popup.
+- In practice and qualifying the game has no gaps, so the card shows the teammate's best lap instead.
+
+## Next up
+
+- **Race test (26 Nov, 25% race): all worked.** Card, warning and logging fine with Brad's usual addons.
+- **Release prep (27 Nov, in progress): version 1.0.0, compat >=1.10.54, icon, release notes and store descriptions done;** still: GitHub repo and first commit, a proper icon (placeholder in now), zip, release notes, OverTake and Addon Browser descriptions, preview images from the test screenshots.
+- **OSD rule: cleared (27 Nov).** Swofty (via the Swofty Manager bot, asked by Swofty) confirmed a hud.slot drawn with swofty/overlay.hpp counts: it's the standard library's own on-screen path, same as Race Engineer Popup. The rule only rules out overlays with their own Present/D3D hook or their own UI library. No hud.element needed.
+
+## Show the card on radio request (player request, 26 Nov): done, race-tested 27 Nov (tb7)
+
+Found (tb5 log): the request itself is not a voice line; the engineer answers "They're Nth" (stem eng_concat_pos_NN, N = the teammate's position every time), sometimes followed by eng_time_laprival_* ("their best lap"). The card pops when an engineer eng_concat_pos_NN line matches the teammate's position (one place either way).
+
+A player asked whether the card can show only when you ask the engineer for teammate status, instead of always.
+
+- **How:** Swofty's speech events (`swofty/systems/speech.hpp`, `speech.line`) report every radio line with speaker and subtitle stem. When the engineer answers the teammate-status request, show the card for about 10 s. Same approach as swofty.race-engineer-popup. Steam only (speech events fire on Steam), which matches our compat.
+- **Step 1, logging build:** log every engineer line's stem in practice while Brad asks for teammate status a few times, to find the exact stems. Don't guess them.
+- **Step 2, setting:** "Show card: Always / On radio request", default Always.
+- **Also in radio mode (proposal):** pop the card automatically when the teammate pits, rejoins, or you swap places. The double-stack warning stays on in both modes.
+
+## Ideas for later
+
+- A qualifying card comparing your best lap with your teammate's.

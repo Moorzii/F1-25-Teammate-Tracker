@@ -1,0 +1,71 @@
+{
+  "schema_version": 1,
+  "id": "moorzii.teammate-tracker",
+  "name": "Teammate Tracker",
+  "version": "1.0.0",
+  "author": "Moorzii",
+  "description": "See where your teammate is in every race: position, gap to you, tyres and pit stops, in a broadcast-style card. Prefer a clean screen? Set it to pop up only when you ask your engineer for teammate status. It also warns you when your teammate's in the pits, so you don't double stack.",
+  "license": "MIT",
+  "repository": "https://github.com/Moorzii/F1-25-Teammate-Tracker",
+  "icon": "icon.png",
+  "category": "utility",
+  "kind": [
+    "native"
+  ],
+  "compat": {
+    "game": "f1_25",
+    "launcher": ">=1.10.54",
+    "platforms": [
+      "steam"
+    ]
+  },
+  "requires": [
+    {
+      "id": "swofty.core",
+      "version": ">=0.2.13"
+    }
+  ],
+  "experimental_features": [
+    "telemetry",
+    "overlay"
+  ],
+  "options": [
+    {
+      "id": "pit_warning",
+      "type": "toggle",
+      "label": "Double-stack warning",
+      "description": "Show a race notification when you're coming up to the pit entry while your teammate is in the pits.",
+      "default": true,
+      "binds": "native"
+    },
+    {
+      "id": "card_mode",
+      "type": "choice",
+      "label": "Show the card",
+      "description": "Always, or only when you ask your engineer for teammate status on the radio. In races it also pops up when your teammate pits, rejoins or you swap places.",
+      "default": "always",
+      "values": [
+        {
+          "value": "always",
+          "label": "Always"
+        },
+        {
+          "value": "radio",
+          "label": "When you ask on the radio"
+        }
+      ],
+      "binds": "native"
+    }
+  ],
+  "operations": {
+    "hud": [
+      "hud/slots.json"
+    ],
+    "native": [
+      {
+        "dll": "native/teammate_tracker.dll",
+        "early": false
+      }
+    ]
+  }
+}

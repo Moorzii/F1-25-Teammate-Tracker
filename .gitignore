@@ -1,0 +1,7 @@
+*.dll
+*.o
+build/
+.superpowers/
+native/include/
+*.bat
+release/
