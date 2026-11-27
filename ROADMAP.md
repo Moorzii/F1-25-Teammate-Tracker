@@ -21,7 +21,7 @@
 ## Next up
 
 - **Race test (26 Nov, 25% race): all worked.** Card, warning and logging fine with Brad's usual addons.
-- **Release prep (27 Nov, in progress): version 1.0.0, compat >=1.10.54, icon, release notes and store descriptions done;** still: GitHub repo and first commit, a proper icon (placeholder in now), zip, release notes, OverTake and Addon Browser descriptions, preview images from the test screenshots.
+- **Released 1.0.0 (27 Nov 2026):** GitHub release v1.0.0, Swofty Addon Browser (approved, live) and OverTake. Old release-prep list, done: GitHub repo and first commit, a proper icon (placeholder in now), zip, release notes, OverTake and Addon Browser descriptions, preview images from the test screenshots.
 - **OSD rule: cleared (27 Nov).** Swofty (via the Swofty Manager bot, asked by Swofty) confirmed a hud.slot drawn with swofty/overlay.hpp counts: it's the standard library's own on-screen path, same as Race Engineer Popup. The rule only rules out overlays with their own Present/D3D hook or their own UI library. No hud.element needed.
 
 ## Show the card on radio request (player request, 26 Nov): done, race-tested 27 Nov (tb7)
