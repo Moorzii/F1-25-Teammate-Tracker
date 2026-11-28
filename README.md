@@ -1,6 +1,6 @@
 # Teammate Tracker
 
-A Swofty Launcher addon for F1 25. See where your teammate is in every race: position, gap to you, tyres and pit stops, in a broadcast-style card. Prefer a clean screen? Set it to pop up only when you ask your engineer for teammate status. It also warns you when your teammate's in the pits, so you don't double stack.
+A Swofty Launcher addon for F1 25. See where your teammate is in every race: position, gap to you, tyres and pit stops, in a card that looks like part of the game's HUD. Prefer a clean screen? Set it to pop up only when you ask your engineer for teammate status. It also warns you when your teammate's in the pits, so you don't double stack.
 
 - Offline races in Career, My Team, Grand Prix and Instant Race.
 - Works with any extra car seasons you have installed: the teammate and their name come from whatever the game has loaded.
@@ -9,17 +9,19 @@ A Swofty Launcher addon for F1 25. See where your teammate is in every race: pos
 
 ## Where it shows
 
-The card has its own row in the game's HUD customisation (OSD Customization in the pause menu), named **Teammate Tracker**: move it, resize it, change its opacity or switch it off there, like any other HUD widget. It uses the game's own broadcast font and your teammate's team badge, read from your game files.
+The card has its own row in the game's HUD customisation (OSD Customization in the pause menu), named **Teammate Tracker**: move it, resize it, change its opacity or switch it off there, like any other HUD widget. It uses the game's own font and your teammate's team badge, read from your game files.
 
 If RivaTuner Statistics Server (MSI Afterburner) is running when the game starts, Swofty's overlay is off and the card won't show.
 
 ## Settings
 
 - **Show the card**: *Always* (default), or *When you ask on the radio*: the card pops up for 10 seconds when your engineer answers a teammate status request, and in races it also stays up while your teammate is in the pits and pops up when they rejoin or you swap places.
+- **Card style**: *Native* (default) matches the game's own HUD panels; *Broadcast* matches TV-style overlays, with a full-width band while your teammate pits.
 - **Double-stack warning** (on by default): a race notification when you're coming up to the pit entry while your teammate is in the pits.
 
 ## Changelog
 
+- **1.0.1**: two card styles, Native (new default, looks like the game's own HUD) and Broadcast. The default spot moved right, clear of timing towers on the left.
 - **1.0.0**: first release. The teammate card (position, gap or best lap, grid slot, tyres, wear, stops, status) in its own HUD customisation slot; "Show the card: Always / When you ask on the radio"; the double-stack warning.
 
 ## Building

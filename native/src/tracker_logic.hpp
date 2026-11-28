@@ -716,6 +716,9 @@ struct CardLayout {
     float s = 1; // pixels per design unit
     Box header, panel, stripe, pos, badge, name, gap, grid, strip;
     float tyre_cx = 0, tyre_cy = 0, tyre_r = 0;
+    float x0 = 0, y0 = 0; // the card's top-left corner: X and Y turn design units into pixels
+    float X(float dx) const { return x0 + dx * s; }
+    float Y(float dy) const { return y0 + dy * s; }
 };
 
 inline constexpr float kCardW = 300.0f, kCardH = 104.0f;
@@ -730,6 +733,8 @@ inline CardLayout layout_card(float x, float y, float w, float h)
     auto box = [&](float bx, float by, float bw, float bh) {
         return Box{x0 + bx * L.s, y0 + by * L.s, bw * L.s, bh * L.s};
     };
+    L.x0 = x0;
+    L.y0 = y0;
     L.header = box(0, 0, 300, 18);
     L.panel = box(0, 18, 300, 86);
     L.stripe = box(0, 18, 5, 86);
@@ -743,6 +748,55 @@ inline CardLayout layout_card(float x, float y, float w, float h)
     L.tyre_cy = y0 + 94 * L.s;
     L.tyre_r = 7 * L.s;
     return L;
+}
+
+// ---- Card styles (1.0.1): Native copies the stock HUD's lap panel, Broadcast matches broadcast overlays ----
+
+enum class CardStyle { native, broadcast };
+
+inline CardStyle parse_style(std::string_view v)
+{
+    return v == "broadcast" ? CardStyle::broadcast : CardStyle::native;
+}
+
+// The surname in the team colour on a grey panel; a colour too dark to read there turns white.
+inline uint32_t name_colour(uint32_t rgba)
+{
+    float r = float((rgba >> 24) & 0xff), g = float((rgba >> 16) & 0xff), b = float((rgba >> 8) & 0xff);
+    if (0.299f * r + 0.587f * g + 0.114f * b < 70.0f)
+        return 0xFFFFFFFFu;
+    return rgba | 0xFFu;
+}
+
+inline constexpr uint32_t kBandYellow = 0xF2C400FFu, kBandGrey = 0x5A5866FFu;
+
+struct Band {
+    std::string text;
+    uint32_t rgba;
+};
+
+// Broadcast style: a full-width band in place of the gap row while the teammate pits or after they retire.
+inline std::optional<Band> status_band(const CardModel &m)
+{
+    if (m.chip == ChipKind::amber)
+        return Band{m.status == "IN BOX" ? "IN THE BOX" : "IN THE PIT LANE", kBandYellow};
+    if (m.chip == ChipKind::grey && m.status == "OUT")
+        return Band{"OUT", kBandGrey};
+    return std::nullopt;
+}
+
+// Native style header: cell edges in design units. Three cells with a grid slot, two without one.
+inline std::vector<float> native_header_cells(bool has_grid)
+{
+    if (has_grid)
+        return {0, 108, 198, kCardW};
+    return {0, kCardW / 2, kCardW};
+}
+
+// "P6" -> "6" for a position column that has no room for the P.
+inline std::string pos_number(const std::string &pos)
+{
+    return pos.size() > 1 && pos[0] == 'P' ? pos.substr(1) : pos;
 }
 
 // The race notification's second line. The game's notification font has no middle dot.

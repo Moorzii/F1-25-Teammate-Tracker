@@ -1,5 +1,5 @@
 {
   "hud.slot": {
-    "card": { "name": "Teammate Tracker", "rect": [0.02, 0.47, 0.15, 0.09], "anchor": "left" }
+    "card": { "name": "Teammate Tracker", "rect": [0.185, 0.47, 0.15, 0.09], "anchor": "left" }
   }
 }

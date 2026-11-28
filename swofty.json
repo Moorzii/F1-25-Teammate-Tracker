@@ -2,9 +2,9 @@
   "schema_version": 1,
   "id": "moorzii.teammate-tracker",
   "name": "Teammate Tracker",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "Moorzii",
-  "description": "See where your teammate is in every race: position, gap to you, tyres and pit stops, in a broadcast-style card. Prefer a clean screen? Set it to pop up only when you ask your engineer for teammate status. It also warns you when your teammate's in the pits, so you don't double stack.",
+  "description": "See where your teammate is in every race: position, gap to you, tyres and pit stops, in a card that looks like part of the game's HUD. Prefer a clean screen? Set it to pop up only when you ask your engineer for teammate status. It also warns you when your teammate's in the pits, so you don't double stack.",
   "license": "MIT",
   "repository": "https://github.com/Moorzii/F1-25-Teammate-Tracker",
   "icon": "icon.png",
@@ -52,6 +52,24 @@
         {
           "value": "radio",
           "label": "When you ask on the radio"
+        }
+      ],
+      "binds": "native"
+    },
+    {
+      "id": "card_style",
+      "type": "choice",
+      "label": "Card style",
+      "description": "Native matches the game's own HUD. Broadcast matches TV-style overlays.",
+      "default": "native",
+      "values": [
+        {
+          "value": "native",
+          "label": "Native"
+        },
+        {
+          "value": "broadcast",
+          "label": "Broadcast"
         }
       ],
       "binds": "native"

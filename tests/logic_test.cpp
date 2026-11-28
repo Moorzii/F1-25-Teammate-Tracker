@@ -971,6 +971,65 @@ TEST(popup_practice_only_on_request)
     CHECK(!p.shown(13.5, true, m, false));
 }
 
+TEST(style_parse)
+{
+    CHECK(parse_style("native") == CardStyle::native);
+    CHECK(parse_style("broadcast") == CardStyle::broadcast);
+    CHECK(parse_style("") == CardStyle::native); // unknown or missing: the default
+    CHECK(parse_style("Broadcast") == CardStyle::native);
+}
+
+TEST(broadcast_name_colour)
+{
+    CHECK(name_colour(0xE8002DFFu) == 0xE8002DFFu); // a bright red stays
+    CHECK(name_colour(0x00A19C80u) == 0x00A19CFFu); // made opaque
+    CHECK(name_colour(0x1B1F3AFFu) == 0xFFFFFFFFu); // too dark on the grey panel: white
+    CHECK(name_colour(0x000000FFu) == 0xFFFFFFFFu);
+}
+
+TEST(broadcast_status_band)
+{
+    CardModel m = sample_card();
+    CHECK(!status_band(m)); // on track: the gap row
+    m.chip = ChipKind::amber;
+    m.status = "IN BOX";
+    auto b = status_band(m);
+    CHECK(b && b->text == "IN THE BOX" && b->rgba == kBandYellow);
+    m.status = "IN PIT LANE";
+    b = status_band(m);
+    CHECK(b && b->text == "IN THE PIT LANE");
+    m.chip = ChipKind::grey;
+    m.status = "OUT";
+    b = status_band(m);
+    CHECK(b && b->text == "OUT" && b->rgba == kBandGrey);
+    m.status = "FINISHED"; // the final gap still matters
+    CHECK(!status_band(m));
+}
+
+TEST(position_number)
+{
+    CHECK(pos_number("P6") == "6");
+    CHECK(pos_number("P18") == "18");
+    CHECK(pos_number("–") == "–");
+    CHECK(pos_number("") == "");
+}
+
+TEST(layout_origin)
+{
+    CardLayout a = layout_card(0, 0, 600, 104); // centred: the card starts 150 in
+    CHECK(a.x0 == 150 && a.y0 == 0 && a.s == 1);
+    CHECK(a.X(10) == 160 && a.Y(20) == 20);
+}
+
+TEST(native_header_cell_edges)
+{
+    auto three = native_header_cells(true); // TEAMMATE | GRID P4 | status
+    CHECK(three.size() == 4 && three[0] == 0 && three[3] == kCardW);
+    CHECK(three[1] < three[2]);
+    auto two = native_header_cells(false); // practice, no grid: no empty box
+    CHECK(two.size() == 3 && two[1] == kCardW / 2 && two[2] == kCardW);
+}
+
 int main()
 {
     for (auto &t : tests()) {

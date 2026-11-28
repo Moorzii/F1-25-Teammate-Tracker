@@ -41,15 +41,16 @@ namespace sp = swofty::speech;
 
 SWOFTY_SETTING(bool, pit_warning, true);
 SWOFTY_SETTING(std::string_view, card_mode, "always"); // "always" or "radio"
+SWOFTY_SETTING(std::string_view, card_style, "native"); // "native" or "broadcast"
 
 namespace {
 
 // BUILD_TEST.bat defines TT_TEST_BUILD: the tag names the test build and the 10 s state lines are on.
 #ifdef TT_TEST_BUILD
-constexpr const char *kVersion = "v1.0.0-tb7";
+constexpr const char *kVersion = "v1.0.1-tb11";
 constexpr bool kStateLines = true;
 #else
-constexpr const char *kVersion = "v1.0.0";
+constexpr const char *kVersion = "v1.0.1";
 constexpr bool kStateLines = false;
 #endif
 #ifdef TT_TEST_BUILD
@@ -63,7 +64,7 @@ constexpr uint32_t kVkF9 = 0x78;
 constexpr uint32_t kNeutral = 0x8A8A96FFu;
 
 // The card's own row in the game's HUD customisation; the same id, rect and anchor as hud/slots.json.
-constexpr hs::Slot kCardSlot{"card", "Teammate Tracker", 0.02f, 0.47f, 0.15f, 0.09f, hs::Anchor::left};
+constexpr hs::Slot kCardSlot{"card", "Teammate Tracker", 0.185f, 0.47f, 0.15f, 0.09f, hs::Anchor::left};
 constexpr double kNameRetry = 1.0;   // seconds between name reads while the game has none yet
 
 void tlog(const char *fmt, ...)
@@ -107,7 +108,7 @@ PaintView g_view;
 std::atomic<bool> g_f9{false};
 std::atomic<int> g_radio_said{0}; // the N of the engineer's last "They're Nth", 0 none
 std::atomic<uint64_t> g_badge_want{~0ull}; // generation << 32 | teammate vehicle: whose badge to load
-std::atomic<bool> g_font_ok{false};
+std::atomic<bool> g_font_ok{false}; // "tt_font": the game's bold font (it ships no other weight)
 std::atomic<bool> g_badge_ok{false};
 std::atomic<uint32_t> g_badge_colour{0};
 
@@ -401,6 +402,7 @@ void paint(SwoftyPaint *p, void *)
 
     tt::DrawRes res;
     res.font = g_font_ok ? std::string_view("tt_font") : std::string_view();
+    res.style = tt::parse_style(card_style);
     res.badge = g_badge_ok;
     res.team_colour = view.udp_colour ? view.udp_colour : g_badge_colour ? g_badge_colour.load() : kNeutral;
     tt::draw_card(p, tt::layout_card(at.x, at.y, at.w, at.h), model, res, at.opacity);
@@ -408,7 +410,7 @@ void paint(SwoftyPaint *p, void *)
 
 // ---- Assets: the game's own font and the teammate's badge, read from the player's install ----
 
-bool try_font(const char *uri)
+bool try_font(const char *uri, const char *id)
 {
     std::string bytes;
     ga::Result r = ga::read(uri, bytes);
@@ -422,9 +424,9 @@ bool try_font(const char *uri)
         tlog("font %s: %zu bytes, no valid font inside", uri, bytes.size());
         return false;
     }
-    ov::Result lr = ov::load_font_memory("tt_font", bytes.data() + font->first, font->second);
+    ov::Result lr = ov::load_font_memory(id, bytes.data() + font->first, font->second);
     if (lr == ov::Result::ok) {
-        tlog("font %s: loaded (%zu bytes at offset %zu)", uri, font->second, font->first);
+        tlog("font %s: loaded as %s (%zu bytes at offset %zu)", uri, id, font->second, font->first);
         return true;
     }
     tlog("font %s: the overlay refused it (%s)", uri, ov::name(lr));
@@ -474,9 +476,9 @@ void assets_thread()
             font_tried = true;
             if (!ov::v5())
                 tlog("font: this launcher's overlay has no font loading (v5); using the built-in font");
-            else
-                g_font_ok = try_font("eaid://ui_package/art/fonts/formula1-tv-600_bold_web.font") ||
-                            try_font("eaid://ui_package/art/fonts/formula1-tv-400_regular_web.font");
+            else {
+                g_font_ok = try_font("eaid://ui_package/art/fonts/formula1-tv-600_bold_web.font", "tt_font");
+            }
         }
         uint64_t want = g_badge_want;
         if (want != badge_key) { // a new teammate or a new session: forget the old badge
@@ -527,8 +529,9 @@ void on_radio_line(const sp::events::Line &l)
 
 SWOFTY_ON_LOAD
 {
-    tlog("loaded (race HUD notifications %s, double-stack warning %s)", hud::available() ? "on" : "off",
-         pit_warning ? "on" : "off");
+    tlog("loaded (race HUD notifications %s, double-stack warning %s, card style %s)",
+         hud::available() ? "on" : "off", pit_warning ? "on" : "off",
+         tt::parse_style(card_style) == tt::CardStyle::broadcast ? "broadcast" : "native");
     swofty::events::Result r = swofty::events::on_frame(frame);
     if (r != swofty::events::Result::ok)
         tlog("frame callback not registered (%d)", int(r));
