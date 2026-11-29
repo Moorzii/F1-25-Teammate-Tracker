@@ -3,6 +3,7 @@
 // warns through the race HUD's own notification (swofty/hud.hpp) when you near the pit entry while
 // your teammate is in the pits. It resolves no bindings, registers no mixins and reads no memory
 // itself: every game value comes from the Swofty std library.
+#include <swofty/career.hpp>
 #include <swofty/events.hpp>
 #include <swofty/game_assets.hpp>
 #include <swofty/hud.hpp>
@@ -11,6 +12,8 @@
 #include <swofty/live.hpp>
 #include <swofty/mixin.hpp>
 #include <swofty/overlay.hpp>
+#include <swofty/standings.hpp>
+#include <swofty/storage.hpp>
 // The voice line events need record.hpp, which the cloud syntax check leaves out (libc++ only); zig has it.
 #if __has_include(<swofty/record.hpp>)
 #include <swofty/systems/speech.hpp>
@@ -18,6 +21,7 @@
 #endif
 
 #include <algorithm>
+#include <cstring>
 #include <atomic>
 #include <chrono>
 #include <cstdarg>
@@ -28,6 +32,7 @@
 #include <vector>
 
 #include "card_draw.hpp"
+#include "h2h_logic.hpp"
 #include "tracker_logic.hpp"
 
 namespace live = swofty::live;
@@ -42,15 +47,17 @@ namespace sp = swofty::speech;
 SWOFTY_SETTING(bool, pit_warning, true);
 SWOFTY_SETTING(std::string_view, card_mode, "always"); // "always" or "radio"
 SWOFTY_SETTING(std::string_view, card_style, "native"); // "native" or "broadcast"
+SWOFTY_SETTING(bool, head_to_head, true);
+SWOFTY_SETTING(std::string_view, card_position, "editor"); // "editor" or a preset id
 
 namespace {
 
 // BUILD_TEST.bat defines TT_TEST_BUILD: the tag names the test build and the 10 s state lines are on.
 #ifdef TT_TEST_BUILD
-constexpr const char *kVersion = "v1.0.1-tb11";
+constexpr const char *kVersion = "v1.1.0-tb4";
 constexpr bool kStateLines = true;
 #else
-constexpr const char *kVersion = "v1.0.1";
+constexpr const char *kVersion = "v1.1.0";
 constexpr bool kStateLines = false;
 #endif
 #ifdef TT_TEST_BUILD
@@ -92,6 +99,18 @@ struct State {
     tt::CardPopup popup;
     double force_until = 0;                     // test builds: F9's fake pit stop
     uint32_t udp_colour = 0;                    // the teammate's livery colour from UDP, 0 none
+    // 1.1: the career head-to-head and the pace trend
+    bool career_loaded = false;
+    std::string career_key;                     // e.g. "dc-00090000"; the score file is h2h_<key>.txt
+    double next_career_check = 0;
+    tt::H2hBook book;
+    bool store_failed_logged = false;
+    tt::H2hWatcher h2h;
+    tt::PaceTrend trend;
+    uint32_t trend_generation = 0;
+    uint32_t trend_teammate = ~0u;
+    int round_logged = -1;
+    uint32_t round_logged_generation = 0;
 };
 
 // What paint needs, handed over from the frame thread under a mutex.
@@ -173,6 +192,10 @@ tt::CarView view_of(const live::Car &c)
             v.grid = *grid;
         if (auto best = live::best_lap_ms(*d))
             v.best_lap_ms = *best;
+        if (live::has(*d, SWOFTY_LIVE_HAVE_LAP_TIMES)) {
+            v.laps_completed = d->laps_completed;
+            v.last_lap_ms = d->last_lap_ms;
+        }
     }
     return v;
 }
@@ -193,6 +216,7 @@ constexpr struct { uint64_t bit; const char *name; } kNeeded[] = {
     {SWOFTY_LIVE_HAVE_PROGRESS, "progress"},    {SWOFTY_LIVE_HAVE_TYRE, "tyre"},
     {SWOFTY_LIVE_HAVE_TYRE_AGE, "tyre age"},    {SWOFTY_LIVE_HAVE_TYRE_WEAR, "tyre wear"},
     {SWOFTY_LIVE_HAVE_GRID, "grid"},            {SWOFTY_LIVE_HAVE_PENALTIES, "penalties"},
+    {SWOFTY_LIVE_HAVE_LAP_TIMES, "lap times"},  {SWOFTY_LIVE_HAVE_IDENTITY, "identity"},
 };
 
 // Whenever the set of values the card needs changes for the player or the teammate: what is read now.
@@ -250,6 +274,77 @@ void log_state_line(const tt::CarView &me, const tt::CarView &tm, float track_le
          int(!!(have & SWOFTY_LIVE_HAVE_PIT_LANE)));
 }
 
+// The score file for a career, in the addon's own storage folder.
+std::string h2h_file(const std::string &key) { return "h2h_" + key + ".txt"; }
+
+// A career key as a file name: letters, digits, '-' and '_' only.
+bool safe_key(const std::string &k)
+{
+    if (k.empty() || k.size() > 31)
+        return false;
+    for (char c : k)
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_'))
+            return false;
+    return true;
+}
+
+// Once a second on the frame thread: which career (if any) is loaded; a new one loads its score file.
+void refresh_career()
+{
+    if (g.clock < g.next_career_check)
+        return;
+    g.next_career_check = g.clock + 1.0;
+    swofty::career::State st{};
+    if (swofty::career::state(&st) != swofty::career::Result::ok)
+        return; // a failed read changes nothing: keep the loaded score
+    bool loaded = st.loaded && (st.mode == SWOFTY_CAREER_MY_TEAM || st.mode == SWOFTY_CAREER_DRIVER);
+    std::string key = loaded ? std::string(st.key, strnlen(st.key, sizeof st.key)) : std::string();
+    if (loaded == g.career_loaded && key == g.career_key)
+        return;
+    g.career_loaded = loaded;
+    g.career_key = key;
+    g.book = {};
+    g.store_failed_logged = false;
+    if (!loaded) {
+        tlog("head-to-head: no career loaded");
+        return;
+    }
+    if (!safe_key(key)) {
+        tlog("head-to-head: career key '%s' can't name a file, no head-to-head", key.c_str());
+        g.career_loaded = false;
+        return;
+    }
+    std::string text;
+    auto r = swofty::storage::read(h2h_file(key), text);
+    if (r == swofty::storage::Result::ok) {
+        g.book.load(text);
+        tlog("head-to-head: career %s, %zu point(s) read, %zu bad line(s) skipped", key.c_str(), g.book.size(),
+             g.book.skipped());
+    } else {
+        tlog("head-to-head: career %s, no saved score yet (%s)", key.c_str(), swofty::storage::name(r));
+    }
+}
+
+// Saves, logs and announces settled head-to-head points.
+void settle_points(const std::vector<tt::H2hPoint> &points)
+{
+    for (const tt::H2hPoint &pt : points) {
+        bool changed = g.book.settle(pt);
+        std::string line = tt::h2h_line(pt);
+        tlog("head-to-head: %s%s", line.c_str(), changed ? "" : " (already counted)");
+        if (!changed || g.career_key.empty())
+            continue;
+        auto r = swofty::storage::append(h2h_file(g.career_key), line + "\n");
+        if (r != swofty::storage::Result::ok && !g.store_failed_logged) {
+            g.store_failed_logged = true;
+            tlog("head-to-head: saving failed (%s), the score is kept for this session only", swofty::storage::name(r));
+        }
+        std::string detail = tt::h2h_toast(pt.kind, g.book.score(pt.season, pt.teammate_id), g.name.surname);
+        hud::Result hr = hud::toast("HEAD TO HEAD", detail, 5);
+        tlog("toast \"%s\": %s", detail.c_str(), hud::name(hr));
+    }
+}
+
 void frame_inner(PaintView &view);
 
 void frame(double dt, void *)
@@ -270,12 +365,16 @@ void frame_inner(PaintView &view)
         g.live_state = on;
         tlog("live race data %s", on ? "on" : "off");
     }
-    if (!session)
+    if (!session) {
+        settle_points(g.h2h.flush()); // the race data went away: settle a race that was decided
         return;
+    }
 
     tt::SessionView s;
     s.live = true;
     s.type = live::has(*session, SWOFTY_LIVE_SHAVE_TYPE) ? session->type : 0;
+    if (!tt::is_race(s.type))
+        settle_points(g.h2h.flush());
     s.any_session = kTestBuild;
     if (!tt::is_race(s.type) && !(s.any_session && s.type >= 1 && s.type <= 17))
         return;
@@ -357,6 +456,41 @@ void frame_inner(PaintView &view)
         shown.pit_status = 2;
     }
     view.model = tt::build_card(*me, shown, s.track_length_m, g.name, g.clock, g.fx);
+
+    // 1.1: the pace trend, and in a career the head-to-head.
+    if (g.trend_generation != s.generation || g.trend_teammate != tm_id) {
+        g.trend_generation = s.generation;
+        g.trend_teammate = tm_id;
+        g.trend.reset();
+    }
+    auto sc = live::safety_car(*session);
+    g.trend.step(*me, *tm, sc != live::SafetyCar::none); // unknown counts as a safety car: no trend without the data
+    std::optional<std::string> score;
+    refresh_career();
+    if (head_to_head && g.career_loaded) {
+        auto season = swofty::standings::season();
+        uint32_t tm_driver = 0;
+        if (auto d = live::car_detail(tm_id))
+            if (live::has(*d, SWOFTY_LIVE_HAVE_IDENTITY) && d->driver_id != 255)
+                tm_driver = d->driver_id;
+        tt::H2hContext ctx;
+        ctx.career = true;
+        ctx.season = season ? season->season_index : -1;
+        ctx.round = season ? season->round : 0;
+        ctx.generation = s.generation;
+        ctx.race = tt::is_race(s.type);
+        ctx.teammate_id = tm_driver;
+        if (g.round_logged_generation != s.generation || g.round_logged != ctx.round) {
+            g.round_logged_generation = s.generation;
+            g.round_logged = ctx.round;
+            tlog("head-to-head: session type %u, season %d (year %d), round %d of %d, teammate driver id %u", s.type,
+                 ctx.season, season ? season->year : 0, ctx.round, season ? season->rounds : 0, tm_driver);
+        }
+        settle_points(g.h2h.step(ctx, me, tm));
+        if (ctx.season >= 0 && tm_driver)
+            score = tt::h2h_header(g.book.score(ctx.season, tm_driver));
+    }
+    tt::apply_extras(view.model, score, g.trend.per_lap());
     bool radio_only = std::string_view(card_mode) == "radio";
     if (int said = g_radio_said.exchange(0)) {
         if (tt::answer_matches(said, tm->position)) {
@@ -370,6 +504,10 @@ void frame_inner(PaintView &view)
     if (kStateLines && g.clock >= g.next_state_line) {
         g.next_state_line = g.clock + kStateEvery;
         log_state_line(*me, *tm, s.track_length_m);
+        auto pl = g.trend.per_lap();
+        tlog("trend: %d clean lap(s), laps done you %u / teammate %u, last %u / %u ms, safety car %d, %s%.2f s/lap",
+             g.trend.clean_laps(), me->laps_completed, tm->laps_completed, me->last_lap_ms, tm->last_lap_ms,
+             int(live::safety_car(*session)), pl ? "" : "none yet ", pl ? *pl : 0.0f);
     }
 }
 
@@ -405,7 +543,15 @@ void paint(SwoftyPaint *p, void *)
     res.style = tt::parse_style(card_style);
     res.badge = g_badge_ok;
     res.team_colour = view.udp_colour ? view.udp_colour : g_badge_colour ? g_badge_colour.load() : kNeutral;
-    tt::draw_card(p, tt::layout_card(at.x, at.y, at.w, at.h), model, res, at.opacity);
+    float x = at.x, y = at.y, bw = at.w, bh = at.h;
+    if (!at.editor_open) // while editing, the card stays on the editor's box
+        if (auto b = tt::preset_rect(tt::parse_preset(card_position), w, h, at.scale)) {
+            x = b->x;
+            y = b->y;
+            bw = b->w;
+            bh = b->h;
+        }
+    tt::draw_card(p, tt::layout_card(x, y, bw, bh), model, res, at.opacity);
 }
 
 // ---- Assets: the game's own font and the teammate's badge, read from the player's install ----

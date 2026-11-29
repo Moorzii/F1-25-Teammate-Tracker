@@ -12,6 +12,7 @@
 
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "tracker_logic.hpp"
 
@@ -97,6 +98,54 @@ inline float badge(ov::Paint *p, const CardLayout &L, const DrawRes &res, float 
     return x + size + gap;
 }
 
+
+// Text whose parts (split on `sep`) are joined by a small drawn dot: the game's font has no middle dot.
+// Returns the width in pixels; draws only when `draw` is set. The style's alignment places the whole run.
+inline float dotted(ov::Paint *p, float x, float y, ov::TextStyle t, std::string_view text, std::string_view sep,
+                    bool draw = true)
+{
+    using namespace ov::align;
+    auto parts = split_on(text, sep);
+    const float gap = t.size * 0.55f, r = t.size * 0.13f;
+    std::vector<float> w;
+    float total = 0;
+    for (const auto &part : parts) {
+        w.push_back(text_w(p, t, part));
+        total += w.back();
+    }
+    total += gap * 2 * float(parts.size() - 1);
+    if (!draw)
+        return total;
+    uint32_t h = t.align & 3u;
+    float cx = h == center ? x - total / 2 : h == right ? x - total : x;
+    t.align = left | (t.align & ~3u);
+    for (size_t i = 0; i < parts.size(); ++i) {
+        ov::text(p, cx, y, t, parts[i]);
+        cx += w[i];
+        if (i + 1 < parts.size()) {
+            ov::circle(p, cx + gap, y, r, t.rgba);
+            cx += gap * 2;
+        }
+    }
+    return total;
+}
+
+// A small solid triangle pointing up or down, centred on (cx, cy).
+inline void triangle(ov::Paint *p, float cx, float cy, float size, bool up, uint32_t rgba)
+{
+    float h = size * 0.8f, d = up ? -1.0f : 1.0f;
+    float xy[6] = {cx - size / 2, cy - d * h / 2, cx + size / 2, cy - d * h / 2, cx, cy + d * h / 2};
+    ov::polygon(p, xy, 3, rgba);
+}
+
+// The trend's triangle colour: green while it goes your way, amber while it goes your teammate's.
+inline uint32_t trend_colour(const CardModel &m)
+{
+    bool tm_behind = m.gap_label.rfind("BEHIND", 0) == 0;
+    bool good = tm_behind ? m.trend_up : !m.trend_up;
+    return good ? 0x5FD07AFFu : 0xF5A623FFu;
+}
+
 // ---- Native: the stock HUD lap panel ----
 
 inline constexpr uint32_t kNavPanel = 0x141830DCu, kNavOutline = 0xC8CDE166u, kNavHeader = 0x787E9659u,
@@ -118,13 +167,21 @@ inline void draw_native(ov::Paint *p, const CardLayout &L, const CardModel &m, c
     ov::pop_clip(p);
 
     // Header cells: TEAMMATE | GRID P4 | status, or TEAMMATE | status without a grid slot.
-    const auto cells = native_header_cells(!m.grid.empty());
+    const auto cells = native_header_cells(!m.grid.empty(), !m.h2h.empty());
     const float hy = L.Y(hh / 2);
     for (size_t i = 1; i + 1 < cells.size(); ++i)
         ov::rect(p, L.X(cells[i]), L.Y(0), 1 * s, hh * s, kNavDivider);
     ov::rect(p, L.X(0), L.Y(hh), W * s, 1 * s, kNavDivider);
     ov::TextStyle cell = style(reg, 9.5f * s, kNavText, center | middle, 1.1f * s);
-    ov::text(p, L.X((cells[0] + cells[1]) / 2), hy, cell, "TEAMMATE");
+    if (m.h2h.empty()) {
+        ov::text(p, L.X((cells[0] + cells[1]) / 2), hy, cell, "TEAMMATE");
+    } else {
+        ov::TextStyle sc = cell;
+        float room = (cells[1] - cells[0] - 10) * s, w = dotted(p, 0, 0, sc, m.h2h, "  ", false);
+        if (w > room && w > 0)
+            sc.size *= room / w, sc.tracking *= room / w;
+        dotted(p, L.X((cells[0] + cells[1]) / 2), hy, sc, m.h2h, "  ");
+    }
     if (cells.size() == 4)
         ov::text(p, L.X((cells[1] + cells[2]) / 2), hy, cell, m.grid);
     const float c_last = cells[cells.size() - 2];
@@ -166,15 +223,18 @@ inline void draw_native(ov::Paint *p, const CardLayout &L, const CardModel &m, c
     tyre(p, bold, L.X(19), L.Y(r2), 7 * s, s, m.tyre);
     ov::TextStyle label = style(reg, 9.5f * s, kNavLabel, right | middle, 1 * s);
     float edge = W - 12;
-    if (!m.gap_label.empty()) {
+    if (m.has_trend) {
+        float w = dotted(p, L.X(edge), L.Y(r2), label, short_trend(m.gap_label), " - ");
+        triangle(p, L.X(edge) - w - 7 * s, L.Y(r2), 7 * s, m.trend_up, trend_colour(m));
+        edge -= w / s + 12 + 12;
+    } else if (!m.gap_label.empty()) {
         ov::text(p, L.X(edge), L.Y(r2), label, m.gap_label);
         edge -= text_w(p, label, m.gap_label) / s + 12;
     }
-    std::string line = tyre_text(m);
-    if (!m.stops.empty())
-        line += (line.empty() ? "" : "  ·  ") + m.stops;
     ov::TextStyle small = style(reg, 10.5f * s, m.highlight_tyres ? kGold : kWhite, left | middle);
     float x = 33;
+    std::string line = fit_parts({m.laps, m.wear, m.stops}, " · ", (edge - x) * s,
+                                 [&](std::string_view t) { return text_w(p, small, t); });
     clipped_text(p, L.X(x), L.X(edge), L.Y(r2), 16 * s, small, line);
     if (!m.penalty.empty()) {
         float after = x + text_w(p, small, line) / s + 10;
@@ -200,7 +260,10 @@ inline void draw_broadcast(ov::Paint *p, const CardLayout &L, const CardModel &m
 
     // Header: TEAMMATE on the left; the status on the right, or the grid slot while a band says the status.
     ov::rect(p, L.X(0), L.Y(0), W * s, 18 * s, kBcHeader);
-    ov::text(p, L.X(10), L.Y(9), style(bold, 9.5f * s, kBcLabel, left | middle, 1.4f * s), "TEAMMATE");
+    if (m.h2h.empty())
+        ov::text(p, L.X(10), L.Y(9), style(bold, 9.5f * s, kBcLabel, left | middle, 1.4f * s), "TEAMMATE");
+    else
+        dotted(p, L.X(10), L.Y(9), style(bold, 9.5f * s, kWhite, left | middle, 1.2f * s), m.h2h, "  ");
     if (band) {
         if (!m.grid.empty())
             ov::text(p, L.X(W - 10), L.Y(9), style(bold, 9.5f * s, kBcLabel, right | middle, 1.2f * s), m.grid);
@@ -237,9 +300,21 @@ inline void draw_broadcast(ov::Paint *p, const CardLayout &L, const CardModel &m
     } else {
         ov::TextStyle fig = style(bold, 16 * s, kWhite, left | middle);
         ov::text(p, L.X(12), L.Y(gy), fig, m.gap_figure);
-        if (!m.gap_label.empty())
-            ov::text(p, L.X(12) + text_w(p, fig, m.gap_figure) + 8 * s, L.Y(gy),
-                     style(bold, 9.5f * s, kBcLabel, left | middle, 1.1f * s), m.gap_label);
+        float lx = L.X(12) + text_w(p, fig, m.gap_figure) + 8 * s;
+        ov::TextStyle lab = style(bold, 9.5f * s, kBcLabel, left | middle, 1.1f * s);
+        if (m.has_trend) {
+            triangle(p, lx + 4 * s, L.Y(gy), 7 * s, m.trend_up, trend_colour(m));
+            lx += 12 * s;
+            // The short form ("PULLING AWAY 1.3/LAP"): the gap's sign already says ahead or behind.
+            std::string text = short_trend(m.gap_label);
+            lab.tracking = 0.5f * s;
+            float room = L.X(m.grid.rfind("GRID ", 0) == 0 ? 206 : W - 10) - lx, w = text_w(p, lab, text);
+            if (w > room && w > 0)
+                lab.size *= room / w, lab.tracking *= room / w;
+            ov::text(p, lx, L.Y(gy), lab, text);
+        } else if (!m.gap_label.empty()) {
+            ov::text(p, lx, L.Y(gy), lab, m.gap_label);
+        }
         if (m.grid.rfind("GRID ", 0) == 0) {
             ov::rect(p, L.X(214), L.Y(57), 1 * s, 17 * s, kBcDivider);
             std::string slot = m.grid.substr(5);

@@ -1030,6 +1030,8 @@ TEST(native_header_cell_edges)
     CHECK(two.size() == 3 && two[1] == kCardW / 2 && two[2] == kCardW);
 }
 
+#include "h2h_tests.inc"
+
 int main()
 {
     for (auto &t : tests()) {

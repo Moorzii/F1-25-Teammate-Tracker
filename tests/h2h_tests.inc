@@ -1,0 +1,529 @@
+// Head-to-head, pace trend and preset tests (1.1.0). Included by logic_test.cpp to share its harness.
+#include "h2h_logic.hpp"
+
+TEST(h2h_line_round_trip)
+{
+    H2hPoint p{3, 7, H2hKind::race, 412, 1};
+    CHECK(h2h_line(p) == "s3 r7 race 412 +1");
+    auto q = parse_h2h_line("s3 r7 race 412 +1");
+    CHECK(q && q->season == 3 && q->round == 7 && q->kind == H2hKind::race && q->teammate_id == 412 && q->winner == 1);
+    auto r = parse_h2h_line(h2h_line(H2hPoint{0, 1, H2hKind::quali, 9, -1}));
+    CHECK(r && r->kind == H2hKind::quali && r->winner == -1);
+    CHECK(parse_h2h_line("s1 r2 quali 5 0") && parse_h2h_line("s1 r2 quali 5 0")->winner == 0);
+}
+
+TEST(h2h_bad_lines_skipped)
+{
+    CHECK(!parse_h2h_line(""));
+    CHECK(!parse_h2h_line("garbage"));
+    CHECK(!parse_h2h_line("s3 r7 race 412"));
+    CHECK(!parse_h2h_line("s3 r7 race 412 +2"));
+    CHECK(!parse_h2h_line("s3 r7 sprint 412 +1"));
+    CHECK(!parse_h2h_line("x3 r7 race 412 +1"));
+    H2hBook b;
+    b.load("s1 r1 race 5 +1\nnonsense\ns1 r2 race 5 -1\n\ns1 r3 quali 5 +1");
+    auto sc = b.score(1, 5);
+    CHECK(sc.r_me == 1 && sc.r_tm == 1 && sc.q_me == 1 && sc.q_tm == 0);
+    CHECK(b.skipped() == 1);
+}
+
+TEST(h2h_score_counts_per_teammate)
+{
+    H2hBook b;
+    b.settle({1, 1, H2hKind::quali, 5, 1});
+    b.settle({1, 1, H2hKind::race, 5, -1});
+    b.settle({1, 2, H2hKind::quali, 8, -1}); // a new teammate
+    b.settle({2, 1, H2hKind::quali, 5, 1});  // next season
+    auto a = b.score(1, 5);
+    CHECK(a.q_me == 1 && a.q_tm == 0 && a.r_me == 0 && a.r_tm == 1);
+    auto n = b.score(1, 8);
+    CHECK(n.q_me == 0 && n.q_tm == 1);
+    auto s2 = b.score(2, 5);
+    CHECK(s2.q_me == 1 && s2.r_me == 0);
+}
+
+TEST(h2h_settle_once)
+{
+    H2hBook b;
+    CHECK(b.settle({1, 4, H2hKind::race, 5, 1}));
+    CHECK(!b.settle({1, 4, H2hKind::race, 5, 1}));
+    auto s = b.score(1, 5);
+    CHECK(s.r_me == 1 && s.r_tm == 0);
+}
+
+TEST(h2h_later_race_replaces)
+{
+    H2hBook b;
+    CHECK(b.settle({1, 7, H2hKind::race, 5, 1}));  // sprint
+    CHECK(b.settle({1, 7, H2hKind::race, 5, -1})); // main race replaces it
+    auto s = b.score(1, 5);
+    CHECK(s.r_me == 0 && s.r_tm == 1);
+    H2hBook loaded;
+    loaded.load("s1 r7 race 5 +1\ns1 r7 race 5 -1\n"); // the file keeps both lines: the last one stands
+    auto l = loaded.score(1, 5);
+    CHECK(l.r_me == 0 && l.r_tm == 1);
+}
+
+TEST(quali_winner_rules)
+{
+    CHECK(quali_winner(3, 5) == 1);
+    CHECK(quali_winner(6, 2) == -1);
+    CHECK(quali_winner(0, 2) == 0);
+    CHECK(quali_winner(4, -1) == 0);
+}
+
+TEST(race_winner_rules)
+{
+    CHECK(race_winner(3, 5, 3, 2) == -1);
+    CHECK(race_winner(3, 1, 3, 2) == 1);
+    CHECK(race_winner(3, 9, 4, 3) == 1);  // you finished, they retired
+    CHECK(race_winner(7, 2, 3, 15) == -1);
+    CHECK(race_winner(4, 2, 7, 3) == 0);  // both out
+    CHECK(race_winner(5, 1, 6, 2) == 0);  // disqualified and not classified
+}
+
+TEST(h2h_header_text)
+{
+    CHECK(h2h_header({7, 3, 5, 5}) == "H2H  Q 7-3  R 5-5");
+    CHECK(h2h_header({0, 0, 0, 0}) == "H2H  Q 0-0  R 0-0");
+}
+
+TEST(h2h_toast_text)
+{
+    CHECK(h2h_toast(H2hKind::quali, {8, 3, 0, 0}, "LECLERC") == "QUALI H2H: YOU 8-3 LECLERC");
+    CHECK(h2h_toast(H2hKind::race, {0, 0, 5, 6}, "LECLERC") == "RACE H2H: YOU 5-6 LECLERC");
+    CHECK(h2h_toast(H2hKind::race, {0, 0, 1, 0}, "") == "RACE H2H: YOU 1-0 TEAMMATE");
+}
+
+static CarView h2h_car(uint32_t v, int grid, int pos, uint8_t status = 2)
+{
+    CarView c;
+    c.vehicle = v;
+    c.racer = true;
+    c.grid = grid;
+    c.position = pos;
+    c.result_status = status;
+    return c;
+}
+
+static H2hContext h2h_ctx(uint32_t gen = 1)
+{
+    H2hContext c;
+    c.career = true;
+    c.season = 2;
+    c.round = 5;
+    c.generation = gen;
+    c.race = true;
+    c.teammate_id = 41;
+    return c;
+}
+
+TEST(watch_quali_point_on_grid)
+{
+    H2hWatcher w;
+    CarView me = h2h_car(0, 0, 3), tm = h2h_car(4, 0, 5);
+    CHECK(w.step(h2h_ctx(), &me, &tm).empty()); // grid not read yet
+    me.grid = 3;
+    tm.grid = 5;
+    auto pts = w.step(h2h_ctx(), &me, &tm);
+    CHECK(pts.size() == 1 && pts[0].kind == H2hKind::quali && pts[0].winner == 1 && pts[0].round == 5 &&
+          pts[0].season == 2 && pts[0].teammate_id == 41);
+}
+
+TEST(watch_race_point_at_finish)
+{
+    H2hWatcher w;
+    CarView me = h2h_car(0, 3, 4), tm = h2h_car(4, 5, 2);
+    w.step(h2h_ctx(), &me, &tm);
+    me.result_status = 3; // you take the flag, they're still on their last lap
+    CHECK(w.step(h2h_ctx(), &me, &tm).empty());
+    tm.result_status = 3;
+    auto pts = w.step(h2h_ctx(), &me, &tm);
+    CHECK(pts.size() == 1 && pts[0].kind == H2hKind::race && pts[0].winner == -1);
+}
+
+TEST(watch_race_point_when_one_retires)
+{
+    H2hWatcher w;
+    CarView me = h2h_car(0, 3, 4), tm = h2h_car(4, 5, 2);
+    w.step(h2h_ctx(), &me, &tm);
+    tm.result_status = 7; // retired mid-race: settled when you finish, not before
+    CHECK(w.step(h2h_ctx(), &me, &tm).empty());
+    me.result_status = 3;
+    auto pts = w.step(h2h_ctx(), &me, &tm);
+    CHECK(pts.size() == 1 && pts[0].winner == 1);
+}
+
+TEST(watch_nothing_mid_race)
+{
+    H2hWatcher w;
+    CarView me = h2h_car(0, 3, 4), tm = h2h_car(4, 5, 2);
+    w.step(h2h_ctx(), &me, &tm);
+    for (int i = 0; i < 5; i++)
+        CHECK(w.step(h2h_ctx(), &me, &tm).empty());
+}
+
+TEST(watch_nothing_outside_career)
+{
+    H2hWatcher w;
+    CarView me = h2h_car(0, 3, 4, 3), tm = h2h_car(4, 5, 2, 3);
+    H2hContext c = h2h_ctx();
+    c.career = false;
+    CHECK(w.step(c, &me, &tm).empty());
+    c = h2h_ctx();
+    c.race = false;
+    CHECK(w.step(c, &me, &tm).empty());
+    c = h2h_ctx();
+    c.season = -1;
+    CHECK(w.step(c, &me, &tm).empty());
+    c = h2h_ctx();
+    c.teammate_id = 0;
+    CHECK(w.step(c, &me, &tm).empty());
+    CHECK(w.step(h2h_ctx(), nullptr, &tm).empty());
+}
+
+TEST(watch_once_per_generation)
+{
+    H2hWatcher w;
+    CarView me = h2h_car(0, 3, 1, 3), tm = h2h_car(4, 5, 2, 3);
+    auto first = w.step(h2h_ctx(), &me, &tm);
+    CHECK(first.size() == 2); // both points on the same frame (joined at the results)
+    CHECK(w.step(h2h_ctx(), &me, &tm).empty());
+}
+
+TEST(watch_restart_rearms)
+{
+    H2hWatcher w;
+    CarView me = h2h_car(0, 3, 4), tm = h2h_car(4, 5, 2);
+    CHECK(w.step(h2h_ctx(1), &me, &tm).size() == 1); // quali point
+    auto again = w.step(h2h_ctx(2), &me, &tm);         // restarted race: armed again
+    CHECK(again.size() == 1 && again[0].kind == H2hKind::quali);
+}
+
+// Drives two cars through laps: times in ms for you and your teammate on each lap.
+static CarView lap_car(uint32_t v)
+{
+    CarView c = h2h_car(v, 3, 4);
+    c.has_pit_lane = true;
+    return c;
+}
+
+struct LapRun {
+    CarView me = lap_car(0), tm = lap_car(4);
+    PaceTrend trend;
+    void lap(uint32_t me_ms, uint32_t tm_ms, bool me_pit = false, bool tm_pit = false, bool sc = false)
+    {
+        me.pit_status = me_pit ? 1 : 0;
+        tm.pit_status = tm_pit ? 1 : 0;
+        trend.step(me, tm, sc); // during the lap
+        me.pit_status = tm.pit_status = 0;
+        me.laps_completed++;
+        tm.laps_completed++;
+        me.last_lap_ms = me_ms;
+        tm.last_lap_ms = tm_ms;
+        trend.step(me, tm, false); // the line
+    }
+};
+
+TEST(trend_needs_three_laps)
+{
+    LapRun r;
+    r.lap(90000, 90000); // lap 1: never counts
+    r.lap(90000, 89700);
+    r.lap(90000, 89700);
+    CHECK(!r.trend.per_lap());
+    r.lap(90000, 89700);
+    CHECK(r.trend.per_lap() && std::fabs(*r.trend.per_lap() - 0.3f) < 1e-4f);
+}
+
+TEST(trend_average)
+{
+    LapRun r;
+    r.lap(90000, 90000);
+    r.lap(90000, 90500); // teammate 0.5 slower
+    r.lap(90000, 89800); // 0.2 faster
+    r.lap(90000, 89700); // 0.3 faster
+    r.lap(90000, 89600); // 0.4 faster: the last three are 0.2, 0.3, 0.4
+    CHECK(r.trend.per_lap() && std::fabs(*r.trend.per_lap() - 0.3f) < 1e-4f);
+}
+
+TEST(trend_skips_pit_lap)
+{
+    LapRun r;
+    r.lap(90000, 90000);
+    r.lap(90000, 89700);
+    r.lap(90000, 112000, false, true); // the teammate's in-lap
+    r.lap(90000, 89700);
+    CHECK(!r.trend.per_lap()); // only two clean laps
+    r.lap(90000, 89700);
+    CHECK(r.trend.per_lap() && std::fabs(*r.trend.per_lap() - 0.3f) < 1e-4f);
+}
+
+TEST(trend_skips_safety_car_lap)
+{
+    LapRun r;
+    r.lap(90000, 90000);
+    r.lap(90000, 89700);
+    r.lap(120000, 110000, false, false, true);
+    r.lap(90000, 89700);
+    CHECK(!r.trend.per_lap());
+}
+
+TEST(trend_skips_lap_one)
+{
+    LapRun r;
+    r.lap(95000, 80000); // a huge lap-1 difference
+    r.lap(90000, 89900);
+    r.lap(90000, 89900);
+    r.lap(90000, 89900);
+    CHECK(r.trend.per_lap() && std::fabs(*r.trend.per_lap() - 0.1f) < 1e-4f);
+}
+
+TEST(trend_no_lap_times)
+{
+    LapRun r;
+    for (int i = 0; i < 6; i++)
+        r.lap(0, 0);
+    CHECK(!r.trend.per_lap());
+}
+
+TEST(trend_label_four_cases)
+{
+    CHECK(trend_label(true, 0.3f) == "BEHIND - CLOSING 0.3/LAP");
+    CHECK(trend_label(true, -0.26f) == "BEHIND - DROPPING 0.3/LAP");
+    CHECK(trend_label(false, -0.3f) == "AHEAD - YOU GAIN 0.3/LAP");
+    CHECK(trend_label(false, 0.42f) == "AHEAD - PULLING AWAY 0.4/LAP");
+    CHECK(gap_growing(true, -0.3f) && !gap_growing(true, 0.3f));
+    CHECK(gap_growing(false, 0.3f) && !gap_growing(false, -0.3f));
+}
+
+TEST(trend_label_small_none)
+{
+    CHECK(!trend_label(true, 0.09f));
+    CHECK(!trend_label(false, -0.05f));
+}
+
+static bool near_box(const Box &b, float x, float y, float w, float h)
+{
+    return std::fabs(b.x - x) < 0.05f && std::fabs(b.y - y) < 0.05f && std::fabs(b.w - w) < 0.05f &&
+           std::fabs(b.h - h) < 0.05f;
+}
+
+TEST(preset_parse)
+{
+    CHECK(parse_preset("editor") == Preset::editor);
+    CHECK(parse_preset("beside_tower") == Preset::beside_tower);
+    CHECK(parse_preset("bottom_left") == Preset::bottom_left);
+    CHECK(parse_preset("right_side") == Preset::right_side);
+    CHECK(parse_preset("bottom_centre") == Preset::bottom_centre);
+    CHECK(parse_preset("") == Preset::editor);
+    CHECK(parse_preset("Right side") == Preset::editor);
+}
+
+TEST(preset_editor_none)
+{
+    CHECK(!preset_rect(Preset::editor, 1920, 1080, 1));
+}
+
+TEST(preset_rects)
+{
+    auto b = preset_rect(Preset::beside_tower, 1920, 1080, 1);
+    CHECK(b && near_box(*b, 355.2f, 507.6f, 288, 97.2f));
+    auto l = preset_rect(Preset::bottom_left, 1920, 1080, 1);
+    CHECK(l && near_box(*l, 38.4f, 864, 288, 97.2f));
+    auto r = preset_rect(Preset::right_side, 1920, 1080, 1);
+    CHECK(r && near_box(*r, 1593.6f, 432, 288, 97.2f));
+    auto c = preset_rect(Preset::bottom_centre, 1920, 1080, 1);
+    CHECK(c && near_box(*c, 816, 885.6f, 288, 97.2f));
+}
+
+TEST(preset_scaled_clamped)
+{
+    auto r = preset_rect(Preset::right_side, 1920, 1080, 2);
+    CHECK(r && r->w == 576 && r->x + r->w <= 1920.01f && r->x >= 0);
+    auto c = preset_rect(Preset::bottom_centre, 1920, 1080, 2);
+    CHECK(c && c->y + c->h <= 1080.01f);
+}
+
+TEST(native_header_cell_edges_wide)
+{
+    auto three = native_header_cells(true, true);
+    CHECK(three.size() == 4 && three[1] == 150 && three[2] == 214 && three[3] == kCardW);
+    auto two = native_header_cells(false, true);
+    CHECK(two.size() == 3 && two[1] == 190 && two[2] == kCardW);
+    CHECK(native_header_cells(true, false)[1] == 108); // 1.0 layout without a score
+}
+
+TEST(card_extras_score_and_trend)
+{
+    CardModel m = sample_card();
+    m.gap_figure = "+3.4";
+    m.gap_label = "BEHIND YOU";
+    apply_extras(m, std::string("H2H  Q 1-0  R 0-0"), 0.3f);
+    CHECK(m.h2h == "H2H  Q 1-0  R 0-0");
+    CHECK(m.has_trend && m.gap_label == "BEHIND - CLOSING 0.3/LAP" && !m.trend_up);
+    CardModel a = sample_card();
+    a.gap_label = "AHEAD OF YOU";
+    apply_extras(a, std::nullopt, 0.2f);
+    CHECK(a.h2h.empty() && a.has_trend && a.gap_label == "AHEAD - PULLING AWAY 0.2/LAP" && a.trend_up);
+}
+
+TEST(card_extras_trend_only_on_a_plain_gap)
+{
+    for (const char *label : {"", "IN PITS", "BEST LAP", "OUT"}) {
+        CardModel m = sample_card();
+        m.gap_label = label;
+        apply_extras(m, std::nullopt, 0.5f);
+        CHECK(!m.has_trend && m.gap_label == label);
+    }
+    CardModel small = sample_card();
+    small.gap_label = "BEHIND YOU";
+    apply_extras(small, std::nullopt, 0.05f);
+    CHECK(!small.has_trend && small.gap_label == "BEHIND YOU");
+    apply_extras(small, std::nullopt, std::nullopt);
+    CHECK(!small.has_trend);
+}
+
+TEST(split_segments)
+{
+    auto a = split_on("H2H  Q 7-3  R 5-5", "  ");
+    CHECK(a.size() == 3 && a[0] == "H2H" && a[1] == "Q 7-3" && a[2] == "R 5-5");
+    auto b = split_on("BEHIND - CLOSING 0.3/LAP", " - ");
+    CHECK(b.size() == 2 && b[1] == "CLOSING 0.3/LAP");
+    CHECK(split_on("TEAMMATE", "  ").size() == 1);
+}
+
+TEST(fit_parts_drops_whole_items)
+{
+    auto width = [](std::string_view t) { return float(t.size()); }; // one unit a character
+    std::vector<std::string> parts{"14 LAPS", "WEAR 38%", "1 STOP"};
+    CHECK(fit_parts(parts, "  -  ", 100, width) == "14 LAPS  -  WEAR 38%  -  1 STOP");
+    CHECK(fit_parts(parts, "  -  ", 20, width) == "14 LAPS  -  WEAR 38%"); // 20 chars exactly
+    CHECK(fit_parts(parts, "  -  ", 10, width) == "14 LAPS");
+    CHECK(fit_parts(parts, "  -  ", 3, width) == "");
+    CHECK(fit_parts({"", "WEAR 4%"}, "  -  ", 50, width) == "WEAR 4%");
+}
+
+TEST(short_trend_text)
+{
+    CHECK(short_trend("BEHIND - CLOSING 0.3/LAP") == "CLOSING 0.3/LAP");
+    CHECK(short_trend("AHEAD - PULLING AWAY 0.4/LAP") == "PULLING AWAY 0.4/LAP");
+    CHECK(short_trend("BEHIND YOU") == "BEHIND YOU");
+}
+
+// ---- Review fixes ----
+
+TEST(watch_round_fixed_for_the_race)
+{
+    H2hWatcher w;
+    CarView me = h2h_car(0, 3, 4), tm = h2h_car(4, 5, 2);
+    w.step(h2h_ctx(), &me, &tm); // round 5
+    me.result_status = tm.result_status = 3;
+    H2hContext moved = h2h_ctx();
+    moved.round = 6; // the career moved on before the results
+    moved.season = 3;
+    auto pts = w.step(moved, &me, &tm);
+    CHECK(pts.size() == 1 && pts[0].round == 5 && pts[0].season == 2);
+}
+
+TEST(watch_needs_a_round)
+{
+    H2hWatcher w;
+    CarView me = h2h_car(0, 3, 4, 3), tm = h2h_car(4, 5, 2, 3);
+    H2hContext c = h2h_ctx();
+    c.round = 0;
+    CHECK(w.step(c, &me, &tm).empty());
+}
+
+TEST(watch_flush_after_your_flag)
+{
+    H2hWatcher w;
+    CarView me = h2h_car(0, 3, 4), tm = h2h_car(4, 5, 6);
+    w.step(h2h_ctx(), &me, &tm);
+    me.result_status = 3; // you finish and skip to the results; he's still on his last lap
+    w.step(h2h_ctx(), &me, &tm);
+    auto pts = w.flush();
+    CHECK(pts.size() == 1 && pts[0].kind == H2hKind::race && pts[0].winner == 1 && pts[0].round == 5);
+    CHECK(w.flush().empty());
+}
+
+TEST(watch_flush_after_you_retire)
+{
+    H2hWatcher w;
+    CarView me = h2h_car(0, 3, 4), tm = h2h_car(4, 5, 6);
+    w.step(h2h_ctx(), &me, &tm);
+    me.result_status = 7; // you retire and the game finishes the race
+    w.step(h2h_ctx(), &me, &tm);
+    auto pts = w.flush();
+    CHECK(pts.size() == 1 && pts[0].winner == -1);
+}
+
+TEST(watch_flush_mid_race_nothing)
+{
+    H2hWatcher w;
+    CarView me = h2h_car(0, 3, 4), tm = h2h_car(4, 5, 6);
+    w.step(h2h_ctx(), &me, &tm);
+    CHECK(w.flush().empty()); // quit or restart mid-race: no race point
+}
+
+TEST(watch_restart_flushes_the_old_race)
+{
+    H2hWatcher w;
+    CarView me = h2h_car(0, 3, 4, 3), tm = h2h_car(4, 5, 6);
+    w.step(h2h_ctx(1), &me, &tm); // you've finished, he hasn't
+    auto pts = w.step(h2h_ctx(2), &me, &tm);
+    bool had_race = false;
+    for (auto &p : pts)
+        had_race |= p.kind == H2hKind::race && p.winner == 1;
+    CHECK(had_race);
+}
+
+TEST(trend_ignores_the_lap_before_a_reset)
+{
+    LapRun r;
+    for (int i = 0; i < 5; i++)
+        r.lap(90000, 90000);
+    r.trend.reset();
+    r.tm.last_lap_ms = 110000; // the last completed lap was a pit lap the new trend never saw
+    r.trend.step(r.me, r.tm, false);
+    r.lap(90000, 89800);
+    r.lap(90000, 89800);
+    CHECK(!r.trend.per_lap());
+    r.lap(90000, 89800);
+    CHECK(r.trend.per_lap() && std::fabs(*r.trend.per_lap() - 0.2f) < 1e-4f);
+}
+
+TEST(trend_skips_big_difference)
+{
+    LapRun r;
+    r.lap(90000, 90000);
+    r.lap(90000, 89700);
+    r.lap(90000, 99000); // a spin: 9 s
+    r.lap(90000, 89700);
+    CHECK(!r.trend.per_lap());
+}
+
+TEST(trend_needs_pit_lane_data)
+{
+    LapRun r;
+    r.me.has_pit_lane = r.tm.has_pit_lane = false;
+    for (int i = 0; i < 6; i++)
+        r.lap(90000, 89700);
+    CHECK(!r.trend.per_lap());
+}
+
+TEST(split_empty_separator)
+{
+    auto a = split_on("ABC", "");
+    CHECK(a.size() == 1 && a[0] == "ABC");
+}
+
+TEST(trend_counts_clean_laps)
+{
+    LapRun r;
+    CHECK(r.trend.clean_laps() == 0);
+    r.lap(90000, 90000);
+    r.lap(90000, 89700);
+    r.lap(90000, 89700, false, true);
+    CHECK(r.trend.clean_laps() == 1);
+}

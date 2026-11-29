@@ -33,6 +33,8 @@ struct CarView {
     float lap_m = 0, total_m = 0;
     char tyre_letter = 0;      // 'S' 'M' 'H' 'I' 'W', 0 unknown
     int tyre_stint_laps = -1;  // -1 unknown
+    uint32_t laps_completed = 0; // 1.1: for the pace trend
+    uint32_t last_lap_ms = 0;    // 0 unknown
     float worst_wear = -1;     // percent, -1 unknown
     int grid = 0;              // 0 unknown
     float time_penalty_s = 0;
@@ -569,6 +571,9 @@ struct CardModel {
     ChipKind chip = ChipKind::green;
     bool flash_position = false;  // you and your teammate just swapped places
     bool highlight_tyres = false; // fresh tyres just after a stop
+    std::string h2h;              // 1.1: "H2H  Q 7-3  R 5-5" in a career, empty elsewhere
+    bool has_trend = false;       // 1.1: gap_label holds the pace trend
+    bool trend_up = false;        // the gap between you is growing
 };
 
 // Short-lived card cues, kept between frames.
@@ -786,11 +791,52 @@ inline std::optional<Band> status_band(const CardModel &m)
 }
 
 // Native style header: cell edges in design units. Three cells with a grid slot, two without one.
-inline std::vector<float> native_header_cells(bool has_grid)
+inline std::vector<float> native_header_cells(bool has_grid, bool wide_first = false)
 {
+    if (wide_first) // the head-to-head score needs the room
+        return has_grid ? std::vector<float>{0, 150, 214, kCardW} : std::vector<float>{0, 190, kCardW};
     if (has_grid)
         return {0, 108, 198, kCardW};
     return {0, kCardW / 2, kCardW};
+}
+
+// Joins the non-empty parts with `sep`, stopping before the first part that would overflow `room`: a part is
+// shown whole or not at all ("14 LAPS · WEAR 38%" rather than "14 LAPS · WE").
+template <class Width>
+inline std::string fit_parts(const std::vector<std::string> &parts, std::string_view sep, float room, Width width)
+{
+    std::string out;
+    for (const auto &part : parts) {
+        if (part.empty())
+            continue;
+        std::string next = out.empty() ? part : out + std::string(sep) + part;
+        if (width(next) > room)
+            break;
+        out = std::move(next);
+    }
+    return out;
+}
+
+// "BEHIND - CLOSING 0.3/LAP" -> "CLOSING 0.3/LAP" where the gap's sign already says ahead or behind.
+inline std::string short_trend(std::string_view label)
+{
+    size_t i = label.find(" - ");
+    return std::string(i == std::string_view::npos ? label : label.substr(i + 3));
+}
+
+// "H2H  Q 7-3  R 5-5" split on "  " -> {"H2H", "Q 7-3", "R 5-5"}: the draw puts a dot between the parts.
+inline std::vector<std::string> split_on(std::string_view text, std::string_view sep)
+{
+    std::vector<std::string> out;
+    if (sep.empty())
+        return {std::string(text)};
+    for (;;) {
+        size_t i = text.find(sep);
+        out.emplace_back(text.substr(0, i));
+        if (i == std::string_view::npos)
+            return out;
+        text = text.substr(i + sep.size());
+    }
 }
 
 // "P6" -> "6" for a position column that has no room for the P.

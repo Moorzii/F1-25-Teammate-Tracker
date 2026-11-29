@@ -2,9 +2,9 @@
   "schema_version": 1,
   "id": "moorzii.teammate-tracker",
   "name": "Teammate Tracker",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "author": "Moorzii",
-  "description": "See where your teammate is in every race: position, gap to you, tyres and pit stops, in a card that looks like part of the game's HUD. Prefer a clean screen? Set it to pop up only when you ask your engineer for teammate status. It also warns you when your teammate's in the pits, so you don't double stack.",
+  "description": "See where your teammate is in every race: position, gap, who's gaining, tyres and pit stops, in a card that looks like part of the game's HUD. Keeps a season head-to-head score in career, can pop up only when you ask your engineer, and warns you before a double stack.",
   "license": "MIT",
   "repository": "https://github.com/Moorzii/F1-25-Teammate-Tracker",
   "icon": "icon.png",
@@ -72,6 +72,44 @@
           "label": "Broadcast"
         }
       ],
+      "binds": "native"
+    },
+    {
+      "id": "card_position",
+      "type": "choice",
+      "label": "Card position",
+      "description": "Put the card in a ready-made spot, or choose HUD editor to place it yourself in the game's HUD customisation.",
+      "default": "editor",
+      "values": [
+        {
+          "value": "editor",
+          "label": "HUD editor"
+        },
+        {
+          "value": "beside_tower",
+          "label": "Beside the timing tower"
+        },
+        {
+          "value": "bottom_left",
+          "label": "Bottom left"
+        },
+        {
+          "value": "right_side",
+          "label": "Right side"
+        },
+        {
+          "value": "bottom_centre",
+          "label": "Bottom centre"
+        }
+      ],
+      "binds": "native"
+    },
+    {
+      "id": "head_to_head",
+      "type": "toggle",
+      "label": "Career head-to-head",
+      "description": "In Driver Career and My Team, keep a season score against your teammate (qualifying and races) and show it on the card.",
+      "default": true,
       "binds": "native"
     }
   ],

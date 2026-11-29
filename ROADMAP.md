@@ -12,7 +12,7 @@
 
 ## Findings
 
-- The game ships one UI font weight for this family: `formula1-tv-600_bold_web.font` (140 KB) holds three subsets of the same bold font, "Win 0" (ASCII, 26 KB at offset 723), "Win 1" (TrueType at 27399) and "Win 2" (CFF at 45203), split by character range. No regular weight exists under any formula1/-tv/-display/-wide name tried (tb9 probe, 28 Nov). We load Win 0 only, so accented letters may fall back or be missing: worth checking with a driver like HÜLKENBERG.
+- The game ships one UI font weight for this family: `formula1-tv-600_bold_web.font` (140 KB) holds three subsets of the same bold font, "Win 0" (ASCII, 26 KB at offset 723), "Win 1" (TrueType at 27399) and "Win 2" (CFF at 45203), split by character range. No regular weight exists under any formula1/-tv/-display/-wide name tried (tb9 probe, 28 Nov). We load Win 0 only, yet accented names render fine (LEÓN checked on the card and in the toast, 29 Nov): the overlay must cover them.
 - Teammates share a pit box: the game's garage index is 2 x the team's garage slot + the seat, and the box is garage / 2 (`live::Car::pit_box`, `SWOFTY_LIVE_HAVE_GARAGE`).
 - The game exposes no pit entry position; the addon learns it from where cars enter the pit lane.
 - The UDP team id only arrives when the player has the game's UDP telemetry output on.
@@ -22,6 +22,7 @@
 ## Next up
 
 - **Race test (26 Nov, 25% race): all worked.** Card, warning and logging fine with Brad's usual addons.
+- **1.1.0 (29 Nov 2026):** career head-to-head (Q from the race grid, R from the classification, h2h_<career key>.txt in addon storage, latest race of a round stands), pace trend (last 3 clean laps), card position presets. Race-tested in a career (rounds 2-3) and a 25% Instant Race.
 - **1.0.1 (28 Nov 2026):** card styles after Swofty recommended overlays look native to the game: Native (default, the stock lap panel) and Broadcast (matches Swofty's F1 Broadcast Overlay). Default spot moved right of timing towers; new icon drawn as the Native card.
 - **Released 1.0.0 (27 Nov 2026):** GitHub release v1.0.0, Swofty Addon Browser (approved, live) and OverTake. Old release-prep list, done: GitHub repo and first commit, a proper icon (placeholder in now), zip, release notes, OverTake and Addon Browser descriptions, preview images from the test screenshots.
 - **OSD rule: cleared (27 Nov).** Swofty (via the Swofty Manager bot, asked by Swofty) confirmed a hud.slot drawn with swofty/overlay.hpp counts: it's the standard library's own on-screen path, same as Race Engineer Popup. The rule only rules out overlays with their own Present/D3D hook or their own UI library. No hud.element needed.
@@ -40,3 +41,5 @@ A player asked whether the card can show only when you ask the engineer for team
 ## Ideas for later
 
 - A qualifying card comparing your best lap with your teammate's.
+- Battle alert: a toast when you and your teammate are within a second on track.
+- Head-to-head: check the sprint weekend log (session types) and skip sprints outright if they're distinguishable.

@@ -17,10 +17,13 @@ If RivaTuner Statistics Server (MSI Afterburner) is running when the game starts
 
 - **Show the card**: *Always* (default), or *When you ask on the radio*: the card pops up for 10 seconds when your engineer answers a teammate status request, and in races it also stays up while your teammate is in the pits and pops up when they rejoin or you swap places.
 - **Card style**: *Native* (default) matches the game's own HUD panels; *Broadcast* matches TV-style overlays, with a full-width band while your teammate pits.
+- **Card position**: *HUD editor* (default) uses the spot you set in the game's HUD customisation; or pick *Beside the timing tower*, *Bottom left*, *Right side* or *Bottom centre*. Size, opacity and on/off still come from HUD customisation.
+- **Career head-to-head** (on): in Driver Career and My Team, a season score against your teammate. Qualifying goes to whoever starts the main race ahead; the race to whoever finishes ahead (a finisher beats a retirement). Saved per career, reset each season.
 - **Double-stack warning** (on by default): a race notification when you're coming up to the pit entry while your teammate is in the pits.
 
 ## Changelog
 
+- **1.1.0**: career head-to-head score on the card with a toast for each point, a pace trend (is your teammate closing or dropping back), and card position presets.
 - **1.0.1**: two card styles, Native (new default, looks like the game's own HUD) and Broadcast. The default spot moved right, clear of timing towers on the left.
 - **1.0.0**: first release. The teammate card (position, gap or best lap, grid slot, tyres, wear, stops, status) in its own HUD customisation slot; "Show the card: Always / When you ask on the radio"; the double-stack warning.
 
