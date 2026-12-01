@@ -433,4 +433,98 @@ inline void apply_extras(CardModel &m, std::optional<std::string> h2h, std::opti
     }
 }
 
+// ---- 1.2: championship points battle ----
+
+inline constexpr uint32_t kNoTeam = 0xFFFFFFFFu; // the standings' "no team"
+
+// One drivers' championship row, as much of it as the points battle needs.
+struct StandingRow {
+    uint32_t team = kNoTeam;
+    int points = 0;
+    bool player = false;
+};
+
+struct PointsPair {
+    int me = 0, tm = 0;
+};
+
+// Your points and your teammate's: the teammate is the other driver on the player's team.
+inline std::optional<PointsPair> points_pair(const std::vector<StandingRow> &rows)
+{
+    const StandingRow *me = nullptr;
+    for (const auto &r : rows)
+        if (r.player)
+            me = &r;
+    if (!me || me->team == kNoTeam)
+        return std::nullopt;
+    for (const auto &r : rows)
+        if (&r != me && !r.player && r.team == me->team)
+            return PointsPair{me->points, r.points};
+    return std::nullopt;
+}
+
+inline std::string points_header(PointsPair p)
+{
+    char buf[40];
+    std::snprintf(buf, sizeof buf, "PTS  %d-%d", p.me, p.tm);
+    return buf;
+}
+
+// The header swaps every 5 s between the head-to-head and the points; one of them empty: the other.
+inline const std::string &header_pick(const std::string &h2h, const std::string &pts, double now_s)
+{
+    if (h2h.empty())
+        return pts;
+    if (pts.empty())
+        return h2h;
+    return std::fmod(now_s, 10.0) < 5.0 ? h2h : pts;
+}
+
+// ---- 1.2: race recap ----
+
+// "P5", or DNF (retired, not classified) / DSQ.
+inline std::string finish_text(uint8_t status, int pos)
+{
+    if (status == 5)
+        return "DSQ";
+    if (status == 4 || status == 6 || status == 7)
+        return "DNF";
+    return "P" + std::to_string(pos);
+}
+
+// The recap shows for 10 s from the first frame both cars are done, once per session generation.
+class RecapGate {
+public:
+    static constexpr double kSeconds = 10;
+
+    bool step(double now, uint32_t generation, bool both_done)
+    {
+        if (generation != generation_) {
+            generation_ = generation;
+            done_ = false;
+        }
+        if (done_ || !both_done)
+            return false;
+        done_ = true;
+        until_ = now + kSeconds;
+        return true;
+    }
+
+    bool showing(double now) const { return now < until_; }
+
+private:
+    uint32_t generation_ = 0;
+    bool done_ = false;
+    double until_ = -1;
+};
+
+// The card follows the game's race HUD; the recap alone also stays through a cutscene (the celebration after the
+// flag), never over a menu, the pause menu, a replay or photo mode.
+inline constexpr uint8_t kHudCutscene = 2; // SWOFTY_LIVE_HUD_CUTSCENE
+
+inline bool hud_ok_for(bool hud_visible, uint8_t hidden_by, bool recap)
+{
+    return hud_visible || (recap && hidden_by == kHudCutscene);
+}
+
 } // namespace tt

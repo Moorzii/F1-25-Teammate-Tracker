@@ -2,9 +2,9 @@
   "schema_version": 1,
   "id": "moorzii.teammate-tracker",
   "name": "Teammate Tracker",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "author": "Moorzii",
-  "description": "See where your teammate is in every race: position, gap, who's gaining, tyres and pit stops, in a card that looks like part of the game's HUD. Keeps a season head-to-head score in career, can pop up only when you ask your engineer, and warns you before a double stack.",
+  "description": "See where your teammate is in every race: position, gap, who's gaining, tyres and pit stops, in a card that looks like part of the game's HUD. A recap at the flag, a career head-to-head and points battle, and a warning before a double stack.",
   "license": "MIT",
   "repository": "https://github.com/Moorzii/F1-25-Teammate-Tracker",
   "icon": "icon.png",
@@ -108,7 +108,7 @@
       "id": "head_to_head",
       "type": "toggle",
       "label": "Career head-to-head",
-      "description": "In Driver Career and My Team, keep a season score against your teammate (qualifying and races) and show it on the card.",
+      "description": "In Driver Career and My Team, keep a season score against your teammate (qualifying and races) and show it on the card, alternating with your championship points.",
       "default": true,
       "binds": "native"
     }

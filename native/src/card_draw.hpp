@@ -343,10 +343,91 @@ inline void draw_broadcast(ov::Paint *p, const CardLayout &L, const CardModel &m
                  style(reg, 10.5f * s, m.highlight_tyres ? kGold : kWhite, left | middle), tyre_text(m));
 }
 
+
+// ---- 1.2: the race recap ----
+
+// One recap row: name, finishing place, best lap.
+struct RecapRow {
+    std::string_view name, pos, best;
+};
+
+inline void recap_native(ov::Paint *p, const CardLayout &L, const Recap &r, const DrawRes &res)
+{
+    using namespace ov::align;
+    const float s = L.s, W = kCardW, H = kCardH, R = 6, hh = 20;
+    const std::string_view font = res.font;
+    ov::rect_rounded(p, L.X(0), L.Y(0), W * s, H * s, R * s, kNavPanel);
+    ov::push_clip(p, L.X(0), L.Y(0), W * s, hh * s);
+    ov::rect_rounded(p, L.X(0), L.Y(0), W * s, H * s, R * s, kNavHeader);
+    ov::pop_clip(p);
+    ov::rect(p, L.X(0), L.Y(hh), W * s, 1 * s, kNavDivider);
+    ov::TextStyle cell = style(font, 9.5f * s, kNavText, center | middle, 1.1f * s);
+    if (r.score.empty()) {
+        ov::text(p, L.X(W / 2), L.Y(hh / 2), cell, "RACE RESULT");
+    } else {
+        ov::rect(p, L.X(176), L.Y(0), 1 * s, hh * s, kNavDivider);
+        ov::text(p, L.X(88), L.Y(hh / 2), cell, "RACE RESULT");
+        dotted(p, L.X(238), L.Y(hh / 2), cell, r.score, "  ");
+    }
+    uint32_t team = res.team_colour | 0xFFu;
+    ov::gradient(p, L.X(0), L.Y(70), W * s, (H - 70) * s, clear(team), (team & 0xFFFFFF00u) | 0x8Cu, false, R * s);
+    const RecapRow rows[2] = {{"YOU", r.me_pos, r.me_best}, {r.tm_name, r.tm_pos, r.tm_best}};
+    for (int i = 0; i < 2; ++i) {
+        float y = L.Y(i == 0 ? 42 : 78);
+        ov::TextStyle name = style(font, 13 * s, i == 0 ? kNavLabel : kWhite, left | middle, 0.4f * s);
+        fit(p, name, rows[i].name, 96 * s);
+        ov::text(p, L.X(12), y, name, rows[i].name);
+        ov::TextStyle pos = style(font, 20 * s, kWhite, left | middle);
+        fit(p, pos, rows[i].pos, 56 * s);
+        ov::text(p, L.X(114), y, pos, rows[i].pos);
+        ov::TextStyle best = style(font, 14 * s, kWhite, right | middle);
+        ov::text(p, L.X(W - 12), y, best, rows[i].best);
+        float bw = text_w(p, best, rows[i].best);
+        ov::text(p, L.X(W - 12) - bw - 6 * s, y, style(font, 8.5f * s, kNavLabel, right | middle, 1 * s), "BEST");
+    }
+    ov::rect_rounded_outline(p, L.X(0), L.Y(0), W * s, H * s, R * s, 1 * s, kNavOutline);
+}
+
+inline void recap_broadcast(ov::Paint *p, const CardLayout &L, const Recap &r, const DrawRes &res)
+{
+    using namespace ov::align;
+    const float s = L.s, W = kCardW;
+    const std::string_view font = res.font;
+    ov::rect(p, L.X(0), L.Y(0), W * s, 18 * s, kBcHeader);
+    ov::text(p, L.X(10), L.Y(9), style(font, 9.5f * s, kBcLabel, left | middle, 1.4f * s), "RACE RESULT");
+    if (!r.score.empty())
+        dotted(p, L.X(W - 10), L.Y(9), style(font, 9.5f * s, kWhite, right | middle, 1.2f * s), r.score, "  ");
+    const RecapRow rows[2] = {{"YOU", r.me_pos, r.me_best}, {r.tm_name, r.tm_pos, r.tm_best}};
+    for (int i = 0; i < 2; ++i) {
+        float top = i == 0 ? 18 : 61, mid = top + 21.5f;
+        ov::rect(p, L.X(0), L.Y(top), W * s, 43 * s, i == 0 ? kBcPanel : kBcStrip);
+        ov::rect(p, L.X(0), L.Y(top), 46 * s, 43 * s, kBcPosCol);
+        std::string pos(rows[i].pos.rfind("P", 0) == 0 ? rows[i].pos.substr(1) : rows[i].pos);
+        ov::TextStyle ps = style(font, 18 * s, kWhite, center | middle);
+        fit(p, ps, pos, 40 * s);
+        ov::text(p, L.X(23), L.Y(mid), ps, pos);
+        uint32_t c = i == 0 ? kWhite : name_colour(res.team_colour);
+        ov::TextStyle name = style(font, 15 * s, c, left | middle, 0.4f * s);
+        fit(p, name, rows[i].name, 130 * s);
+        ov::text(p, L.X(56), L.Y(mid), name, rows[i].name);
+        ov::TextStyle best = style(font, 14 * s, kWhite, right | middle);
+        ov::text(p, L.X(W - 10), L.Y(mid), best, rows[i].best);
+        float bw = text_w(p, best, rows[i].best);
+        ov::text(p, L.X(W - 10) - bw - 6 * s, L.Y(mid), style(font, 8.5f * s, kBcLabel, right | middle, 1 * s),
+                 "BEST");
+    }
+    ov::rect(p, L.X(0), L.Y(61), W * s, 1 * s, kBcDivider);
+}
+
 inline void draw_card(ov::Paint *p, const CardLayout &L, const CardModel &m, const DrawRes &res, float opacity)
 {
     ov::push_opacity(p, opacity);
-    if (res.style == CardStyle::broadcast)
+    if (m.recap) {
+        if (res.style == CardStyle::broadcast)
+            recap_broadcast(p, L, *m.recap, res);
+        else
+            recap_native(p, L, *m.recap, res);
+    } else if (res.style == CardStyle::broadcast)
         draw_broadcast(p, L, m, res);
     else
         draw_native(p, L, m, res);

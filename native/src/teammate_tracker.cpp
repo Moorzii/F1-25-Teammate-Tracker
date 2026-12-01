@@ -54,10 +54,10 @@ namespace {
 
 // BUILD_TEST.bat defines TT_TEST_BUILD: the tag names the test build and the 10 s state lines are on.
 #ifdef TT_TEST_BUILD
-constexpr const char *kVersion = "v1.1.0-tb4";
+constexpr const char *kVersion = "v1.2.0-tb2";
 constexpr bool kStateLines = true;
 #else
-constexpr const char *kVersion = "v1.1.0";
+constexpr const char *kVersion = "v1.2.0";
 constexpr bool kStateLines = false;
 #endif
 #ifdef TT_TEST_BUILD
@@ -71,6 +71,7 @@ constexpr uint32_t kVkF9 = 0x78;
 constexpr uint32_t kNeutral = 0x8A8A96FFu;
 
 // The card's own row in the game's HUD customisation; the same id, rect and anchor as hud/slots.json.
+static_assert(tt::kHudCutscene == SWOFTY_LIVE_HUD_CUTSCENE, "the recap's cutscene bit");
 constexpr hs::Slot kCardSlot{"card", "Teammate Tracker", 0.185f, 0.47f, 0.15f, 0.09f, hs::Anchor::left};
 constexpr double kNameRetry = 1.0;   // seconds between name reads while the game has none yet
 
@@ -110,6 +111,11 @@ struct State {
     uint32_t trend_generation = 0;
     uint32_t trend_teammate = ~0u;
     int round_logged = -1;
+    // 1.2: the points battle and the race recap
+    double next_points_read = 0;
+    std::optional<tt::PointsPair> points;
+    bool points_logged = false;
+    tt::RecapGate recap;
     uint32_t round_logged_generation = 0;
 };
 
@@ -118,6 +124,7 @@ struct PaintView {
     double stamp = 0; // steady seconds when the frame thread made it
     bool have = false;
     bool hud_visible = true;
+    uint8_t hidden_by = 0; // 1.2: SWOFTY_LIVE_HUD_* bits while the HUD is hidden
     tt::CardModel model;
     uint32_t udp_colour = 0;
 };
@@ -384,6 +391,7 @@ void frame_inner(PaintView &view)
     s.red_flag = live::has(*session, SWOFTY_LIVE_SHAVE_RED_FLAG) && session->red_flag != 0;
     s.hud_visible = live::hud_visible(*session).value_or(true);
     view.hud_visible = s.hud_visible;
+    view.hidden_by = live::hud_hidden_by(*session);
 
     std::vector<tt::CarView> cars;
     cars.reserve(live::max_cars);
@@ -466,6 +474,7 @@ void frame_inner(PaintView &view)
     auto sc = live::safety_car(*session);
     g.trend.step(*me, *tm, sc != live::SafetyCar::none); // unknown counts as a safety car: no trend without the data
     std::optional<std::string> score;
+    std::string recap_score; // "H2H  R 5-5" for the recap, career only
     refresh_career();
     if (head_to_head && g.career_loaded) {
         auto season = swofty::standings::season();
@@ -487,10 +496,55 @@ void frame_inner(PaintView &view)
                  ctx.season, season ? season->year : 0, ctx.round, season ? season->rounds : 0, tm_driver);
         }
         settle_points(g.h2h.step(ctx, me, tm));
-        if (ctx.season >= 0 && tm_driver)
-            score = tt::h2h_header(g.book.score(ctx.season, tm_driver));
+        if (ctx.season >= 0 && tm_driver) {
+            auto sc_now = g.book.score(ctx.season, tm_driver);
+            score = tt::h2h_header(sc_now);
+            char r[32];
+            std::snprintf(r, sizeof r, "H2H  R %d-%d", sc_now.r_me, sc_now.r_tm);
+            recap_score = r;
+        }
+        // 1.2: the championship points, read once a second from the core's snapshot.
+        if (g.clock >= g.next_points_read) {
+            g.next_points_read = g.clock + 1.0;
+            std::vector<tt::StandingRow> rows;
+            for (const auto &row : swofty::standings::drivers())
+                rows.push_back({row.team == swofty::standings::none ? tt::kNoTeam : row.team, int(row.points),
+                                swofty::standings::is_player(row)});
+            auto pts = tt::points_pair(rows);
+            if (pts.has_value() != g.points.has_value() || !g.points_logged) {
+                g.points_logged = true;
+                if (pts)
+                    tlog("points battle: you %d, teammate %d (%zu drivers in the standings)", pts->me, pts->tm,
+                         rows.size());
+                else
+                    tlog("points battle: not in the standings yet (%zu drivers)", rows.size());
+            }
+            g.points = pts;
+        }
     }
-    tt::apply_extras(view.model, score, g.trend.per_lap());
+    if (!(head_to_head && g.career_loaded))
+        g.points.reset(); // out of a career (or switched off): no points from an earlier career
+    std::string pts_text = g.points ? tt::points_header(*g.points) : std::string();
+    std::optional<std::string> header;
+    if (score || !pts_text.empty())
+        header = tt::header_pick(score ? *score : std::string(), pts_text, g.clock);
+    tt::apply_extras(view.model, header, g.trend.per_lap());
+
+    // 1.2: the race recap, 10 s from the moment both of you are done.
+    if (tt::is_race(s.type) && g.recap.step(g.clock, s.generation, me->result_status >= 3 && tm->result_status >= 3))
+        tlog("recap: you %s, teammate %s", tt::finish_text(me->result_status, me->position).c_str(),
+             tt::finish_text(tm->result_status, tm->position).c_str());
+    bool recap_on = tt::is_race(s.type) && g.recap.showing(g.clock);
+    if (recap_on) {
+        tt::Recap r;
+        r.me_pos = tt::finish_text(me->result_status, me->position);
+        r.tm_pos = tt::finish_text(tm->result_status, tm->position);
+        r.me_best = me->best_lap_ms ? tt::lap_time_text(me->best_lap_ms) : "-";
+        r.tm_best = tm->best_lap_ms ? tt::lap_time_text(tm->best_lap_ms) : "-";
+        r.tm_name = g.name.surname.empty() ? "TEAMMATE" : g.name.surname;
+        r.score = recap_score;
+        view.model.recap = r;
+    }
     bool radio_only = std::string_view(card_mode) == "radio";
     if (int said = g_radio_said.exchange(0)) {
         if (tt::answer_matches(said, tm->position)) {
@@ -498,7 +552,7 @@ void frame_inner(PaintView &view)
             tlog("radio: teammate status answered (P%d)%s", said, radio_only ? ", card shown" : "");
         }
     }
-    view.have = out.card && g.popup.shown(g.clock, radio_only, view.model, tt::is_race(s.type));
+    view.have = out.card && (recap_on || g.popup.shown(g.clock, radio_only, view.model, tt::is_race(s.type)));
     view.udp_colour = g.udp_colour;
 
     if (kStateLines && g.clock >= g.next_state_line) {
@@ -534,7 +588,8 @@ void paint(SwoftyPaint *p, void *)
     }
     if (steady_seconds() - view.stamp > 0.5) // the frame thread stopped (a load screen): no stale card
         view.have = false;
-    if (!tt::card_visible(at.visible, at.editor_open, view.hud_visible, view.have))
+    bool hud_ok = tt::hud_ok_for(view.hud_visible, view.hidden_by, view.model.recap.has_value());
+    if (!tt::card_visible(at.visible, at.editor_open, hud_ok, view.have))
         return;
     const tt::CardModel model = (at.editor_open && !view.have) ? tt::sample_card() : view.model;
 

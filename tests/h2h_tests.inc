@@ -527,3 +527,95 @@ TEST(trend_counts_clean_laps)
     r.lap(90000, 89700, false, true);
     CHECK(r.trend.clean_laps() == 1);
 }
+
+// ---- 1.2.0: points battle and race recap ----
+
+TEST(points_pair_found)
+{
+    std::vector<StandingRow> rows{{3, 80, false}, {5, 48, true}, {7, 40, false}, {5, 31, false}};
+    auto p = points_pair(rows);
+    CHECK(p && p->me == 48 && p->tm == 31);
+}
+
+TEST(points_pair_no_player)
+{
+    std::vector<StandingRow> rows{{3, 80, false}, {5, 31, false}};
+    CHECK(!points_pair(rows));
+    CHECK(!points_pair({}));
+}
+
+TEST(points_pair_no_teammate)
+{
+    std::vector<StandingRow> rows{{3, 80, false}, {5, 48, true}};
+    CHECK(!points_pair(rows));
+    std::vector<StandingRow> none{{kNoTeam, 10, true}, {kNoTeam, 5, false}}; // no team: never a match
+    CHECK(!points_pair(none));
+}
+
+TEST(points_header_text)
+{
+    CHECK(points_header({48, 31}) == "PTS  48-31");
+}
+
+TEST(header_alternates)
+{
+    std::string h = "H2H  Q 1-0  R 0-0", p = "PTS  10-8";
+    CHECK(header_pick(h, p, 0.0) == h);
+    CHECK(header_pick(h, p, 4.9) == h);
+    CHECK(header_pick(h, p, 5.1) == p);
+    CHECK(header_pick(h, p, 12.0) == h);
+    CHECK(header_pick(h, p, 17.0) == p);
+}
+
+TEST(header_one_empty)
+{
+    std::string h = "H2H  Q 1-0  R 0-0", e;
+    CHECK(header_pick(h, e, 7.0) == h);
+    CHECK(header_pick(e, h, 1.0) == h);
+    CHECK(header_pick(e, e, 1.0).empty());
+}
+
+TEST(finish_text_cases)
+{
+    CHECK(finish_text(3, 5) == "P5");
+    CHECK(finish_text(4, 2) == "DNF");
+    CHECK(finish_text(7, 2) == "DNF");
+    CHECK(finish_text(6, 2) == "DNF");
+    CHECK(finish_text(5, 1) == "DSQ");
+    CHECK(finish_text(2, 9) == "P9"); // still running: their place as it stands
+}
+
+TEST(recap_starts_once)
+{
+    RecapGate r;
+    CHECK(!r.step(0, 1, false));
+    CHECK(r.step(1, 1, true));
+    CHECK(r.showing(1.5));
+    CHECK(!r.step(30, 1, true)); // results screen frames: not again
+    CHECK(!r.showing(30));
+}
+
+TEST(recap_lasts_ten_seconds)
+{
+    RecapGate r;
+    r.step(100, 1, true);
+    CHECK(r.showing(109.9));
+    CHECK(!r.showing(110.1));
+}
+
+TEST(recap_restart_rearms)
+{
+    RecapGate r;
+    r.step(100, 1, true);
+    CHECK(r.step(200, 2, true));
+    CHECK(r.showing(205));
+}
+
+TEST(recap_shows_through_cutscenes)
+{
+    CHECK(hud_ok_for(true, 0, false));
+    CHECK(!hud_ok_for(false, kHudCutscene, false)); // the normal card hides in a cutscene
+    CHECK(hud_ok_for(false, kHudCutscene, true));   // the recap stays through the celebration
+    CHECK(!hud_ok_for(false, kHudCutscene | 1, true)); // a menu as well: hidden
+    CHECK(!hud_ok_for(false, 8, true));             // paused or photo mode: hidden
+}

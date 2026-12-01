@@ -565,6 +565,14 @@ private:
 
 enum class ChipKind { green, amber, grey };
 
+// 1.2: the race recap shown for 10 s at the flag.
+struct Recap {
+    std::string me_pos, tm_pos;   // "P5", "DNF", "DSQ"
+    std::string me_best, tm_best; // "1:31.204", or "-" without one
+    std::string tm_name;          // the teammate's surname
+    std::string score;            // "H2H  R 5-5" in a career, empty elsewhere
+};
+
 struct CardModel {
     std::string pos, first, surname, gap_figure, gap_label, grid, laps, wear, stops, status, penalty;
     char tyre = 0;
@@ -574,6 +582,7 @@ struct CardModel {
     std::string h2h;              // 1.1: "H2H  Q 7-3  R 5-5" in a career, empty elsewhere
     bool has_trend = false;       // 1.1: gap_label holds the pace trend
     bool trend_up = false;        // the gap between you is growing
+    std::optional<Recap> recap;   // 1.2: set while the race recap shows
 };
 
 // Short-lived card cues, kept between frames.
