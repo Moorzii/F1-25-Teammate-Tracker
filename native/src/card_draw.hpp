@@ -14,6 +14,7 @@
 #include <string_view>
 #include <vector>
 
+#include "h2h_logic.hpp"
 #include "tracker_logic.hpp"
 
 namespace tt {
@@ -23,6 +24,8 @@ namespace ov = swofty::overlay;
 struct DrawRes {
     std::string_view font;          // the game's font id, empty for the built-in font
     bool badge = false;             // the "tt_badge" image is loaded
+    bool tyre_icon = false;         // 1.2.1: the "tt_tyre" image is the teammate's fitted tyre
+    int tyre_look = 0;              // 1.2.1: otherwise a look_code from the icon's compound name, 0 none
     uint32_t team_colour = 0x8A8A96FFu;
     CardStyle style = CardStyle::native;
 };
@@ -58,13 +61,28 @@ inline void fit(ov::Paint *p, ov::TextStyle &t, std::string_view text, float roo
 
 inline uint32_t clear(uint32_t rgba) { return rgba & 0xFFFFFF00u; }
 
-// The tyre roundel: a dark disc with a compound-coloured ring and the compound letter.
-inline void tyre(ov::Paint *p, std::string_view font, float cx, float cy, float r, float s, char letter)
+// The tyre: the game's own icon for the fitted tyre when it loaded ("tt_tyre", so a restyled tyre shows its own
+// look), otherwise a dark disc with a compound-coloured ring and the compound letter.
+inline void tyre(ov::Paint *p, std::string_view font, float cx, float cy, float r, float s, char letter,
+                 bool game_icon = false, int look = 0)
 {
+    if (game_icon) {
+        float side = r * 2.3f;
+        ov::image(p, "tt_tyre", cx - side / 2, cy - side / 2, side, side);
+        return;
+    }
+    if (auto l = look_from_code(look)) { // a compound the game's icon couldn't be read for: its Pirelli name
+        ov::circle(p, cx, cy, r, kInk);
+        ov::circle_outline(p, cx, cy, r, 2.2f * s, l->rgba);
+        ov::TextStyle t = style(font, 8 * s, kWhite, ov::align::center | ov::align::middle);
+        fit(p, t, l->text, (r * 2 - 5 * s)); // two letters inside the ring
+        ov::text(p, cx, cy, t, l->text);
+        return;
+    }
     ov::circle(p, cx, cy, r, kInk);
     ov::circle_outline(p, cx, cy, r, 2.5f * s, tyre_colour(letter));
     if (letter)
-        ov::text(p, cx, cy, style(font, 9 * s, kWhite, ov::align::center | ov::align::middle),
+        ov::text(p, cx, cy, style(font, 10 * s, kWhite, ov::align::center | ov::align::middle),
                  std::string(1, letter));
 }
 
@@ -210,17 +228,19 @@ inline void draw_native(ov::Paint *p, const CardLayout &L, const CardModel &m, c
 
     if (m.first.empty()) {
         ov::TextStyle sur = style(reg, 19 * s, kWhite, left | middle);
+        fit(p, sur, m.surname, (name_right - name_x) * s); // shrink a long name rather than cut it
         clipped_text(p, L.X(name_x), L.X(name_right), L.Y(r1), 26 * s, sur, m.surname);
     } else {
         clipped_text(p, L.X(name_x), L.X(name_right), L.Y(r1 - 9), 14 * s,
                      style(reg, 10 * s, kNavLabel, left | middle, 0.5f * s), m.first);
-        clipped_text(p, L.X(name_x), L.X(name_right), L.Y(r1 + 5), 22 * s, style(reg, 18 * s, kWhite, left | middle),
-                     m.surname);
+        ov::TextStyle sur = style(reg, 18 * s, kWhite, left | middle);
+        fit(p, sur, m.surname, (name_right - name_x) * s);
+        clipped_text(p, L.X(name_x), L.X(name_right), L.Y(r1 + 5), 22 * s, sur, m.surname);
     }
 
     // Row 2: tyre, laps, wear, stops, any penalty; the gap label on the right.
     const float r2 = 80;
-    tyre(p, bold, L.X(19), L.Y(r2), 7 * s, s, m.tyre);
+    tyre(p, bold, L.X(20), L.Y(r2), 8.5f * s, s, m.tyre, res.tyre_icon, res.tyre_look);
     ov::TextStyle label = style(reg, 9.5f * s, kNavLabel, right | middle, 1 * s);
     float edge = W - 12;
     if (m.has_trend) {
@@ -232,7 +252,7 @@ inline void draw_native(ov::Paint *p, const CardLayout &L, const CardModel &m, c
         edge -= text_w(p, label, m.gap_label) / s + 12;
     }
     ov::TextStyle small = style(reg, 10.5f * s, m.highlight_tyres ? kGold : kWhite, left | middle);
-    float x = 33;
+    float x = 35;
     std::string line = fit_parts({m.laps, m.wear, m.stops}, " · ", (edge - x) * s,
                                  [&](std::string_view t) { return text_w(p, small, t); });
     clipped_text(p, L.X(x), L.X(edge), L.Y(r2), 16 * s, small, line);
@@ -281,13 +301,17 @@ inline void draw_broadcast(ov::Paint *p, const CardLayout &L, const CardModel &m
     ov::text(p, L.X(20), L.Y(34), pos, num);
     float x = badge(p, L, res, 48, 34, 22, 8);
     ov::push_clip(p, L.X(x), L.Y(18), (W - 8 - x) * s, 32 * s);
-    if (!m.first.empty()) {
-        ov::TextStyle first = style(reg, 13 * s, kWhite, left | middle);
+    ov::TextStyle sur = style(bold, 16 * s, name_colour(res.team_colour), left | middle, 0.4f * s);
+    ov::TextStyle first = style(reg, 13 * s, kWhite, left | middle);
+    float room = (W - 8 - x) * s, sur_w = text_w(p, sur, m.surname);
+    float first_w = m.first.empty() ? 0 : text_w(p, first, m.first) + 6 * s;
+    if (first_w > 0 && first_w + sur_w <= room) { // the first name only when both fit
         ov::text(p, L.X(x), L.Y(34), first, m.first);
-        x += text_w(p, first, m.first) / s + 6;
+        x += first_w / s;
+        room -= first_w;
     }
-    ov::text(p, L.X(x), L.Y(34), style(bold, 16 * s, name_colour(res.team_colour), left | middle, 0.4f * s),
-             m.surname);
+    fit(p, sur, m.surname, room); // a long surname shrinks rather than gets cut
+    ov::text(p, L.X(x), L.Y(34), sur, m.surname);
     ov::pop_clip(p);
     ov::rect(p, L.X(0), L.Y(50), W * s, 1 * s, kBcDivider);
 
@@ -328,7 +352,7 @@ inline void draw_broadcast(ov::Paint *p, const CardLayout &L, const CardModel &m
     // Bottom strip: the tyre, laps and wear; stops and any penalty on the right.
     ov::rect(p, L.X(0), L.Y(80), W * s, 24 * s, kBcStrip);
     const float sy = L.Y(92);
-    tyre(p, bold, L.X(14), sy, 7 * s, s, m.tyre);
+    tyre(p, bold, L.X(15), sy, 8.5f * s, s, m.tyre, res.tyre_icon, res.tyre_look);
     float edge = W - 10;
     ov::TextStyle small = style(reg, 10.5f * s, kWhite, right | middle);
     ov::text(p, L.X(edge), sy, small, m.stops);
@@ -339,7 +363,7 @@ inline void draw_broadcast(ov::Paint *p, const CardLayout &L, const CardModel &m
         ov::text(p, L.X(edge), sy, pen, m.penalty);
         edge -= text_w(p, pen, m.penalty) / s + 10;
     }
-    clipped_text(p, L.X(28), L.X(edge), sy, 18 * s,
+    clipped_text(p, L.X(31), L.X(edge), sy, 18 * s,
                  style(reg, 10.5f * s, m.highlight_tyres ? kGold : kWhite, left | middle), tyre_text(m));
 }
 

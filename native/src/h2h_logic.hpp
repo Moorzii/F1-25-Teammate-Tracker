@@ -3,6 +3,7 @@
 #pragma once
 
 #include <charconv>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -525,6 +526,90 @@ inline constexpr uint8_t kHudCutscene = 2; // SWOFTY_LIVE_HUD_CUTSCENE
 inline bool hud_ok_for(bool hud_visible, uint8_t hidden_by, bool recap)
 {
     return hud_visible || (recap && hidden_by == kHudCutscene);
+}
+
+// ---- 1.2.1: the game's own tyre icon ----
+
+// Which tyre icon to load: the game's icon for the teammate's fitted tyre (live::tyre_icon_texture), which follows
+// any addon that restyles the tyres. Shown only while the loaded icon is the fitted tyre's; otherwise the card
+// draws its coloured roundel.
+class TyreIcon {
+public:
+    // The reference to load now, if any: a new one, or one that didn't load yet. Nothing when the current one is
+    // already loaded. No reference at all: no icon, the roundel.
+    std::optional<std::string> to_load(const std::optional<std::string> &ref)
+    {
+        if (!ref || ref->empty()) {
+            current_.clear();
+            showing_ = false;
+            return std::nullopt;
+        }
+        if (*ref != current_) {
+            current_ = *ref;
+            showing_ = false;
+        }
+        if (showing_)
+            return std::nullopt;
+        return current_;
+    }
+
+    void loaded(const std::string &ref, bool ok)
+    {
+        current_ = ref;
+        showing_ = ok;
+    }
+
+    bool showing() const { return showing_; }
+    const std::string &current() const { return current_; }
+
+    void reset()
+    {
+        current_.clear();
+        showing_ = false;
+    }
+
+private:
+    std::string current_;
+    bool showing_ = false;
+};
+
+// When the game's icon can't be read (an addon renamed it in memory, which the launcher's image reader can't see),
+// Pirelli's own names for the extra compounds still give the roundel its letters and colour. Soft, medium and hard
+// are left to the game's icon, which loads for them.
+struct TyreLook {
+    std::string text;
+    uint32_t rgba;
+};
+
+inline std::optional<TyreLook> look_from_icon(std::string_view ref)
+{
+    size_t dot = ref.rfind('.');
+    std::string name(dot == std::string_view::npos ? ref : ref.substr(dot + 1));
+    for (char &c : name)
+        c = char(std::tolower((unsigned char)c));
+    if (name == "hypersoft")
+        return TyreLook{"HS", 0xF266B3FFu};
+    if (name == "ultrasoft")
+        return TyreLook{"US", 0x9B4FD6FFu};
+    if (name == "supersoft")
+        return TyreLook{"SS", 0xE8202AFFu};
+    if (name == "superhard")
+        return TyreLook{"SH", 0xF28C28FFu};
+    return std::nullopt;
+}
+
+// A small code for passing the look between threads: 0 none, 1 HS, 2 US, 3 SS, 4 SH.
+inline int look_code(const TyreLook &l)
+{
+    return l.text == "HS" ? 1 : l.text == "US" ? 2 : l.text == "SS" ? 3 : l.text == "SH" ? 4 : 0;
+}
+
+inline std::optional<TyreLook> look_from_code(int code)
+{
+    static const char *names[] = {"", "HyperSoft", "UltraSoft", "SuperSoft", "SuperHard"};
+    if (code < 1 || code > 4)
+        return std::nullopt;
+    return look_from_icon(names[code]);
 }
 
 } // namespace tt

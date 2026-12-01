@@ -39,6 +39,14 @@ A player asked whether the card can show only when you ask the engineer for team
 - **Step 2, setting:** "Show card: Always / On radio request", default Always.
 - **Also in radio mode (proposal):** pop the card automatically when the teammate pits, rejoins, or you swap places. The double-stack warning stays on in both modes.
 
+## Done in 1.2.1 (1 Dec 2026): the game's own tyre icon (player request)
+
+A player running Pirelli Rainbow Tyres asked for the card's tyre to match its colours. Plan (generic, no addon-specific code):
+- Draw the game's own small tyre icon for the teammate's fitted tyre: `live::tyre_icon_texture(vehicle)` (Live table v5, launcher 1.9.80+, in the vendored SDK) gives the reference; load it through `live::images()` and `ov::load_image_rgba` like the team badge; reload when the reference changes (a pit stop).
+- It follows any addon that restyles tyres (archive redirects and overlays), so Rainbow Tyres' C-number colours and icons come through; launcher 1.10.82/1.10.84 fixed restyled tyres in the core.
+- Fall back to the current coloured roundel when no icon is available (older core, no GameDB, unverified tyre).
+- Test: one race with Pirelli Rainbow Tyres, one without; both styles, and the recap/trend layouts still fit.
+
 ## Ideas for later
 
 - A qualifying card comparing your best lap with your teammate's.

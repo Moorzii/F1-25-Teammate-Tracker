@@ -54,10 +54,10 @@ namespace {
 
 // BUILD_TEST.bat defines TT_TEST_BUILD: the tag names the test build and the 10 s state lines are on.
 #ifdef TT_TEST_BUILD
-constexpr const char *kVersion = "v1.2.0-tb2";
+constexpr const char *kVersion = "v1.2.1-tb4";
 constexpr bool kStateLines = true;
 #else
-constexpr const char *kVersion = "v1.2.0";
+constexpr const char *kVersion = "v1.2.1";
 constexpr bool kStateLines = false;
 #endif
 #ifdef TT_TEST_BUILD
@@ -136,6 +136,8 @@ std::atomic<int> g_radio_said{0}; // the N of the engineer's last "They're Nth",
 std::atomic<uint64_t> g_badge_want{~0ull}; // generation << 32 | teammate vehicle: whose badge to load
 std::atomic<bool> g_font_ok{false}; // "tt_font": the game's bold font (it ships no other weight)
 std::atomic<bool> g_badge_ok{false};
+std::atomic<bool> g_tyre_ok{false}; // 1.2.1: "tt_tyre" holds the game's icon for the teammate's fitted tyre
+std::atomic<int> g_tyre_look{0};    // 1.2.1: else a tt::look_code from the icon's compound name
 std::atomic<uint32_t> g_badge_colour{0};
 
 double steady_seconds()
@@ -597,6 +599,8 @@ void paint(SwoftyPaint *p, void *)
     res.font = g_font_ok ? std::string_view("tt_font") : std::string_view();
     res.style = tt::parse_style(card_style);
     res.badge = g_badge_ok;
+    res.tyre_icon = g_tyre_ok;
+    res.tyre_look = g_tyre_look;
     res.team_colour = view.udp_colour ? view.udp_colour : g_badge_colour ? g_badge_colour.load() : kNeutral;
     float x = at.x, y = at.y, bw = at.w, bh = at.h;
     if (!at.editor_open) // while editing, the card stays on the editor's box
@@ -665,11 +669,56 @@ bool load_badge(uint32_t vehicle, bool last_try)
     return false; // LATE or UNAVAILABLE: a rendered badge appears once the core has captured it
 }
 
+// The game's own icon for the teammate's fitted tyre (follows any addon that restyles tyres). Once a second.
+void refresh_tyre_icon(tt::TyreIcon &icon, uint32_t vehicle)
+{
+    static std::string logged; // "<reference> <status>": each change once
+    auto ref = live::tyre_icon_texture(vehicle);
+    auto set_look = [&] {
+        auto look = icon.showing() || icon.current().empty() ? std::nullopt : tt::look_from_icon(icon.current());
+        g_tyre_look = look ? tt::look_code(*look) : 0;
+    };
+    auto want = icon.to_load(ref);
+    if (!want) {
+        g_tyre_ok = icon.showing();
+        set_look();
+        if (!ref && logged != "none") {
+            logged = "none";
+            tlog("tyre icon for vehicle %u: no reference, using the roundel", vehicle);
+        }
+        return;
+    }
+    const SwoftyLiveImages *images = live::images();
+    int r = SWOFTY_ASSET_UNAVAILABLE;
+    bool ok = false;
+    if (images && images->image) {
+        std::vector<uint8_t> px(64 * 64 * 4);
+        uint32_t w = 0, h = 0;
+        uint64_t rev = 0;
+        r = images->image(want->c_str(), px.data(), uint32_t(px.size()), &w, &h, &rev);
+        ok = r == SWOFTY_ASSET_OK && w && h && ov::load_image_rgba("tt_tyre", w, h, px.data()) == ov::Result::ok;
+    }
+    icon.loaded(*want, ok);
+    g_tyre_ok = ok;
+    set_look();
+    std::string key = *want + " " + std::to_string(r) + (ok ? " ok" : "");
+    if (key != logged) {
+        logged = key;
+        tlog("tyre icon for vehicle %u: %s %s", vehicle, want->c_str(),
+             ok ? "loaded"
+                : r == SWOFTY_ASSET_LATE ? "not ready yet"
+                : g_tyre_look ? "not readable, using its compound name"
+                              : "not readable, using the roundel");
+    }
+}
+
 void assets_thread()
 {
     using clock = std::chrono::steady_clock;
     bool font_tried = false;
     uint64_t badge_key = ~0ull;
+    tt::TyreIcon tyre_icon;
+    clock::time_point next_tyre{};
     bool badge_done = true;
     clock::time_point badge_since{}, next_try{};
     for (;;) {
@@ -687,12 +736,19 @@ void assets_thread()
             badge_done = want == ~0ull;
             g_badge_ok = false;
             g_badge_colour = 0;
+            tyre_icon.reset();
+            g_tyre_ok = false;
+            g_tyre_look = 0;
             badge_since = next_try = clock::now();
         }
         if (!badge_done && clock::now() >= next_try && live::available() && ov::v4()) {
             bool last = clock::now() - badge_since > std::chrono::seconds(60);
             badge_done = load_badge(uint32_t(want & 0xffffffffu), last) || last;
             next_try = clock::now() + std::chrono::milliseconds(1500);
+        }
+        if (want != ~0ull && clock::now() >= next_tyre && live::available() && ov::v4()) {
+            next_tyre = clock::now() + std::chrono::seconds(1);
+            refresh_tyre_icon(tyre_icon, uint32_t(want & 0xffffffffu));
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(250));
     }

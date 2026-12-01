@@ -619,3 +619,63 @@ TEST(recap_shows_through_cutscenes)
     CHECK(!hud_ok_for(false, kHudCutscene | 1, true)); // a menu as well: hidden
     CHECK(!hud_ok_for(false, 8, true));             // paused or photo mode: hidden
 }
+
+// ---- 1.2.1: the game's own tyre icon ----
+
+TEST(tyre_icon_loads_a_new_reference)
+{
+    TyreIcon t;
+    CHECK(!t.showing());
+    auto want = t.to_load(std::string("#overrides.tyre_allocation.key_icons.Soft"));
+    CHECK(want && *want == "#overrides.tyre_allocation.key_icons.Soft");
+    t.loaded(*want, true);
+    CHECK(t.showing());
+    CHECK(!t.to_load(std::string("#overrides.tyre_allocation.key_icons.Soft"))); // already shown
+}
+
+TEST(tyre_icon_retries_until_loaded)
+{
+    TyreIcon t;
+    std::string ref = "#x.Medium";
+    CHECK(t.to_load(ref));
+    t.loaded(ref, false); // LATE: not captured yet
+    CHECK(!t.showing());
+    CHECK(t.to_load(ref)); // asked again next time
+}
+
+TEST(tyre_icon_follows_a_tyre_change)
+{
+    TyreIcon t;
+    t.loaded("#x.Soft", true);
+    auto w = t.to_load(std::string("#x.Hard")); // a pit stop
+    CHECK(w && *w == "#x.Hard");
+    CHECK(!t.showing()); // the old icon is no longer the fitted tyre
+    t.loaded("#x.Hard", true);
+    CHECK(t.showing());
+}
+
+TEST(tyre_icon_none_falls_back)
+{
+    TyreIcon t;
+    t.loaded("#x.Soft", true);
+    CHECK(!t.to_load(std::nullopt));
+    CHECK(!t.showing()); // no icon reference: the coloured roundel
+    t.reset();
+    CHECK(!t.showing());
+}
+
+TEST(tyre_look_from_icon_name)
+{
+    auto hs = look_from_icon("#overrides.tyre_allocation.key_icons.HyperSoft");
+    CHECK(hs && hs->text == "HS" && hs->rgba == 0xF266B3FFu);
+    auto us = look_from_icon("#overrides.tyre_allocation.key_icons.UltraSoft");
+    CHECK(us && us->text == "US" && us->rgba == 0x9B4FD6FFu);
+    auto ss = look_from_icon("#x.supersoft");
+    CHECK(ss && ss->text == "SS" && ss->rgba == 0xE8202AFFu);
+    auto sh = look_from_icon("#x.SuperHard");
+    CHECK(sh && sh->text == "SH" && sh->rgba == 0xF28C28FFu);
+    CHECK(!look_from_icon("#overrides.tyre_allocation.key_icons.Soft")); // the game's own icon covers these
+    CHECK(!look_from_icon("#x.Medium"));
+    CHECK(!look_from_icon(""));
+    CHECK(look_code(*hs) == 1 && look_from_code(look_code(*us))->text == "US" && !look_from_code(0));
+}
