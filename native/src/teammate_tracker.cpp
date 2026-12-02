@@ -4,6 +4,7 @@
 // your teammate is in the pits. It resolves no bindings, registers no mixins and reads no memory
 // itself: every game value comes from the Swofty std library.
 #include <swofty/career.hpp>
+#include <swofty/db.hpp>
 #include <swofty/events.hpp>
 #include <swofty/game_assets.hpp>
 #include <swofty/hud.hpp>
@@ -54,10 +55,10 @@ namespace {
 
 // BUILD_TEST.bat defines TT_TEST_BUILD: the tag names the test build and the 10 s state lines are on.
 #ifdef TT_TEST_BUILD
-constexpr const char *kVersion = "v1.2.1-tb4";
+constexpr const char *kVersion = "v1.2.2-tb3";
 constexpr bool kStateLines = true;
 #else
-constexpr const char *kVersion = "v1.2.1";
+constexpr const char *kVersion = "v1.2.2";
 constexpr bool kStateLines = false;
 #endif
 #ifdef TT_TEST_BUILD
@@ -138,6 +139,7 @@ std::atomic<bool> g_font_ok{false}; // "tt_font": the game's bold font (it ships
 std::atomic<bool> g_badge_ok{false};
 std::atomic<bool> g_tyre_ok{false}; // 1.2.1: "tt_tyre" holds the game's icon for the teammate's fitted tyre
 std::atomic<int> g_tyre_look{0};    // 1.2.1: else a tt::look_code from the icon's compound name
+std::atomic<uint64_t> g_game_tyre{0}; // 1.2.2: first choice, tt::pack_game_tyre of the game's own colour/letters
 std::atomic<uint32_t> g_badge_colour{0};
 
 double steady_seconds()
@@ -601,6 +603,7 @@ void paint(SwoftyPaint *p, void *)
     res.badge = g_badge_ok;
     res.tyre_icon = g_tyre_ok;
     res.tyre_look = g_tyre_look;
+    res.game_tyre = g_game_tyre;
     res.team_colour = view.udp_colour ? view.udp_colour : g_badge_colour ? g_badge_colour.load() : kNeutral;
     float x = at.x, y = at.y, bw = at.w, bh = at.h;
     if (!at.editor_open) // while editing, the card stays on the editor's box
@@ -712,6 +715,130 @@ void refresh_tyre_icon(tt::TyreIcon &icon, uint32_t vehicle)
     }
 }
 
+// A colour field of the game's tyre table, however it is stored (number or text). Fills `how` for the log.
+std::optional<uint32_t> read_colour(const std::string &key, std::string &how)
+{
+    swofty::db::Value v{};
+    auto r = swofty::db::get(key, &v);
+    if (r != swofty::db::Result::ok) {
+        how = std::string("result ") + swofty::db::name(r);
+        return std::nullopt;
+    }
+    how = "tag " + std::to_string(int(v.tag));
+    if (v.tag == SWOFTY_DB_STRING || (v.s && v.tag != SWOFTY_DB_INT)) {
+        how += std::string(" text '") + (v.s ? v.s : "") + "'";
+        return v.s ? tt::colour_from_text(v.s) : std::nullopt;
+    }
+    if (v.tag == SWOFTY_DB_FLOAT)
+        return std::nullopt;
+    how += " number " + std::to_string(v.i);
+    return tt::rgba_from_argb(v.i);
+}
+
+// The row's colour under the first field name that answers; `how` says which and what came back.
+std::optional<uint32_t> row_colour(const std::string &row, std::string &how)
+{
+    static constexpr const char *kFields[] = {"colour", "color", "ui_colour", "tyre_colour", "display_colour"};
+    std::string tried;
+    for (const char *f : kFields) {
+        std::string h;
+        if (auto c = read_colour(row + "." + f, h)) {
+            how = std::string(f) + ": " + h;
+            return c;
+        }
+        tried += std::string(tried.empty() ? "" : ", ") + f + " " + h;
+    }
+    how = tried;
+    return std::nullopt;
+}
+
+// The fitted tyre's row in the game's tyre table (tyres.visual_compounds, keyed by the live tyre_visual id): its
+// colour and name, so the card draws the tyre the way the game does, whatever addon restyles it. Once a second.
+void refresh_game_tyre(uint32_t vehicle)
+{
+    static std::string logged;
+    auto car = live::car(vehicle);
+    if (!car || !live::has(*car, SWOFTY_LIVE_HAVE_TYRE) || !swofty::db::available()) {
+        g_game_tyre = 0;
+        return;
+    }
+    uint32_t visual = car->tyre_visual;
+    int64_t count = 0;
+    if (swofty::db::int_at("tyres.visual_compounds._VisualCompound_instancecount_", &count) != swofty::db::Result::ok ||
+        count < 1 || count > 256) {
+        g_game_tyre = 0;
+        return;
+    }
+    for (int64_t i = 0; i < count; ++i) {
+        std::string row = "tyres.visual_compounds.VisualCompound_" + std::to_string(i);
+        int64_t id = -1;
+        if (swofty::db::int_at(row + ".stat_id", &id) != swofty::db::Result::ok || id != int64_t(visual))
+            continue;
+        const char *name = nullptr;
+        std::string how;
+        auto colour = row_colour(row, how);
+        if (!colour) { // the game's colour field isn't readable by addons: the type's own colour
+            colour = tt::colour_for_type(visual);
+            how = colour ? "by type" : "unknown type";
+        }
+        bool have_colour = colour.has_value();
+        std::string texture;
+        if (swofty::db::string_at(row + ".texture_name", &name) == swofty::db::Result::ok && name)
+            texture = name;
+        tt::GameTyre t;
+        t.text = tt::tyre_letters(texture);
+        if (have_colour)
+            t.rgba = *colour;
+        g_game_tyre = have_colour && !t.text.empty() ? tt::pack_game_tyre(t) : 0;
+        char colour_text[16];
+        std::snprintf(colour_text, sizeof colour_text, have_colour ? "#%06X" : "missing", t.rgba >> 8);
+        std::string key = std::to_string(visual) + " " + texture + " " + colour_text;
+        if (logged != key) {
+            logged = key;
+            tlog("game tyre for vehicle %u: type %u (row %lld) '%s' colour %s (%s) -> %s", vehicle, visual,
+                 (long long)i, texture.c_str(), colour_text, how.c_str(), g_game_tyre ? t.text.c_str() : "not used");
+        }
+        return;
+    }
+    g_game_tyre = 0;
+    if (logged != "none " + std::to_string(visual)) {
+        logged = "none " + std::to_string(visual);
+        tlog("game tyre for vehicle %u: type %u not in the tyre table", vehicle, visual);
+    }
+}
+
+// Test builds: every tyre type in the game's table with its colour, whenever the table changes.
+void log_tyre_table()
+{
+    static std::string last;
+    int64_t count = 0;
+    if (!swofty::db::available() ||
+        swofty::db::int_at("tyres.visual_compounds._VisualCompound_instancecount_", &count) != swofty::db::Result::ok)
+        return;
+    std::string line;
+    for (int64_t i = 0; i < count && i < 256; ++i) {
+        std::string row = "tyres.visual_compounds.VisualCompound_" + std::to_string(i);
+        int64_t id = -1;
+        if (swofty::db::int_at(row + ".stat_id", &id) != swofty::db::Result::ok)
+            continue;
+        const char *name = nullptr;
+        std::string texture = swofty::db::string_at(row + ".texture_name", &name) == swofty::db::Result::ok && name ? name : "?";
+        std::string how;
+        auto colour = row_colour(row, how);
+        bool from_db = colour.has_value();
+        if (!colour)
+            colour = tt::colour_for_type(uint32_t(id));
+        char c[24] = "no colour";
+        if (colour)
+            std::snprintf(c, sizeof c, "#%06X%s", *colour >> 8, from_db ? " (game)" : "");
+        line += " " + std::to_string(id) + "=" + texture + " " + c + ";";
+    }
+    if (line != last) {
+        last = line;
+        tlog("tyre table:%s", line.empty() ? " none found" : line.c_str());
+    }
+}
+
 void assets_thread()
 {
     using clock = std::chrono::steady_clock;
@@ -739,6 +866,7 @@ void assets_thread()
             tyre_icon.reset();
             g_tyre_ok = false;
             g_tyre_look = 0;
+            g_game_tyre = 0;
             badge_since = next_try = clock::now();
         }
         if (!badge_done && clock::now() >= next_try && live::available() && ov::v4()) {
@@ -749,6 +877,9 @@ void assets_thread()
         if (want != ~0ull && clock::now() >= next_tyre && live::available() && ov::v4()) {
             next_tyre = clock::now() + std::chrono::seconds(1);
             refresh_tyre_icon(tyre_icon, uint32_t(want & 0xffffffffu));
+            refresh_game_tyre(uint32_t(want & 0xffffffffu));
+            if (kTestBuild)
+                log_tyre_table();
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(250));
     }

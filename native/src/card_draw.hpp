@@ -26,6 +26,7 @@ struct DrawRes {
     bool badge = false;             // the "tt_badge" image is loaded
     bool tyre_icon = false;         // 1.2.1: the "tt_tyre" image is the teammate's fitted tyre
     int tyre_look = 0;              // 1.2.1: otherwise a look_code from the icon's compound name, 0 none
+    uint64_t game_tyre = 0;         // 1.2.2: first choice, pack_game_tyre of the game's colour and letters
     uint32_t team_colour = 0x8A8A96FFu;
     CardStyle style = CardStyle::native;
 };
@@ -64,8 +65,17 @@ inline uint32_t clear(uint32_t rgba) { return rgba & 0xFFFFFF00u; }
 // The tyre: the game's own icon for the fitted tyre when it loaded ("tt_tyre", so a restyled tyre shows its own
 // look), otherwise a dark disc with a compound-coloured ring and the compound letter.
 inline void tyre(ov::Paint *p, std::string_view font, float cx, float cy, float r, float s, char letter,
-                 bool game_icon = false, int look = 0)
+                 bool game_icon = false, int look = 0, uint64_t game_tyre = 0)
 {
+    if (auto g = unpack_game_tyre(game_tyre); g && !g->text.empty()) { // 1.2.2: the game's own colour and letters
+        ov::circle(p, cx, cy, r, kInk);
+        ov::circle_outline(p, cx, cy, r, 2.2f * s, g->rgba);
+        ov::TextStyle t = style(font, (g->text.size() > 1 ? 8.0f : 10.0f) * s, kWhite,
+                                ov::align::center | ov::align::middle);
+        fit(p, t, g->text, (r * 2 - 5 * s));
+        ov::text(p, cx, cy, t, g->text);
+        return;
+    }
     if (game_icon) {
         float side = r * 2.3f;
         ov::image(p, "tt_tyre", cx - side / 2, cy - side / 2, side, side);
@@ -240,7 +250,7 @@ inline void draw_native(ov::Paint *p, const CardLayout &L, const CardModel &m, c
 
     // Row 2: tyre, laps, wear, stops, any penalty; the gap label on the right.
     const float r2 = 80;
-    tyre(p, bold, L.X(20), L.Y(r2), 8.5f * s, s, m.tyre, res.tyre_icon, res.tyre_look);
+    tyre(p, bold, L.X(20), L.Y(r2), 8.5f * s, s, m.tyre, res.tyre_icon, res.tyre_look, res.game_tyre);
     ov::TextStyle label = style(reg, 9.5f * s, kNavLabel, right | middle, 1 * s);
     float edge = W - 12;
     if (m.has_trend) {
@@ -352,7 +362,7 @@ inline void draw_broadcast(ov::Paint *p, const CardLayout &L, const CardModel &m
     // Bottom strip: the tyre, laps and wear; stops and any penalty on the right.
     ov::rect(p, L.X(0), L.Y(80), W * s, 24 * s, kBcStrip);
     const float sy = L.Y(92);
-    tyre(p, bold, L.X(15), sy, 8.5f * s, s, m.tyre, res.tyre_icon, res.tyre_look);
+    tyre(p, bold, L.X(15), sy, 8.5f * s, s, m.tyre, res.tyre_icon, res.tyre_look, res.game_tyre);
     float edge = W - 10;
     ov::TextStyle small = style(reg, 10.5f * s, kWhite, right | middle);
     ov::text(p, L.X(edge), sy, small, m.stops);

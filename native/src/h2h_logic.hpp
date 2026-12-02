@@ -612,4 +612,108 @@ inline std::optional<TyreLook> look_from_code(int code)
     return look_from_icon(names[code]);
 }
 
+// ---- 1.2.2: the game's own tyre colour and letters ----
+
+// The game database stores colours as signed 32-bit ARGB; the card draws RGBA. No alpha given: opaque.
+inline uint32_t rgba_from_argb(int64_t argb)
+{
+    uint32_t v = uint32_t(argb);
+    uint32_t a = v >> 24;
+    return (v << 8) | (a ? a : 0xFFu);
+}
+
+// The letters the card shows for a tyre type, from its name in the game's tyre table.
+inline std::string tyre_letters(std::string_view name)
+{
+    std::string n(name);
+    for (char &c : n)
+        c = char(std::tolower((unsigned char)c));
+    static const std::pair<const char *, const char *> known[] = {
+        {"hypersoft", "HS"}, {"ultrasoft", "US"}, {"supersoft", "SS"}, {"superhard", "SH"}, {"soft", "S"},
+        {"medium", "M"},     {"hard", "H"},       {"intermediate", "I"}, {"inter", "I"},    {"wet", "W"}};
+    for (auto [k, v] : known)
+        if (n == k)
+            return v;
+    std::string out(name.substr(0, 2));
+    for (char &c : out)
+        c = char(std::toupper((unsigned char)c));
+    return out;
+}
+
+// The fitted tyre as the game itself shows it: colour and letters.
+struct GameTyre {
+    uint32_t rgba = 0;
+    std::string text;
+};
+
+// Packed into one 64-bit value for the paint thread: rgba, two letters, a "set" bit. 0 means none.
+inline uint64_t pack_game_tyre(const GameTyre &t)
+{
+    uint64_t a = t.text.size() > 0 ? uint8_t(t.text[0]) : 0, b = t.text.size() > 1 ? uint8_t(t.text[1]) : 0;
+    return (uint64_t(t.rgba) << 32) | (a << 16) | (b << 8) | 1u;
+}
+
+inline std::optional<GameTyre> unpack_game_tyre(uint64_t v)
+{
+    if (!(v & 1u))
+        return std::nullopt;
+    GameTyre t;
+    t.rgba = uint32_t(v >> 32);
+    if (char a = char((v >> 16) & 0xFF))
+        t.text += a;
+    if (char b = char((v >> 8) & 0xFF))
+        t.text += b;
+    return t;
+}
+
+// A colour the game stores as text: "#RRGGBB", "RRGGBB", "0xAARRGGBB", or a signed ARGB number.
+inline std::optional<uint32_t> colour_from_text(std::string_view t)
+{
+    if (t.empty())
+        return std::nullopt;
+    bool hex = false;
+    if (t[0] == '#')
+        t.remove_prefix(1), hex = true;
+    else if (t.size() > 2 && t[0] == '0' && (t[1] == 'x' || t[1] == 'X'))
+        t.remove_prefix(2), hex = true;
+    else if (t.size() == 6 && t.find_first_not_of("0123456789abcdefABCDEF") == std::string_view::npos)
+        hex = true;
+    if (hex) {
+        if (t.size() != 6 && t.size() != 8)
+            return std::nullopt;
+        uint64_t v = 0;
+        auto r = std::from_chars(t.data(), t.data() + t.size(), v, 16);
+        if (r.ec != std::errc{} || r.ptr != t.data() + t.size())
+            return std::nullopt;
+        return t.size() == 6 ? uint32_t((v << 8) | 0xFF) : rgba_from_argb(int64_t(v));
+    }
+    int64_t v = 0;
+    auto r = std::from_chars(t.data(), t.data() + t.size(), v);
+    if (r.ec != std::errc{} || r.ptr != t.data() + t.size())
+        return std::nullopt;
+    return rgba_from_argb(v);
+}
+
+// The colour the game draws each of its own tyre types in (tyres.visual_compounds stat ids, which the live data's
+// tyre_visual names). Addons and car packs point tyres at these types, so the type says the colour: the 2018 range
+// for 0 to 6, inter and wet, and the modern soft, medium and hard. Other types: no guess.
+inline std::optional<uint32_t> colour_for_type(uint32_t type)
+{
+    switch (type) {
+    case 0: return 0xF266B3FFu;  // HyperSoft
+    case 1: return 0x9B4FD6FFu;  // UltraSoft
+    case 2: return 0xE8202AFFu;  // SuperSoft
+    case 3: return 0xF2C400FFu;  // Soft (2018)
+    case 4: return 0xF0F0F0FFu;  // Medium (2018)
+    case 5: return 0x5BC8F5FFu;  // Hard (2018)
+    case 6: return 0xF28C28FFu;  // SuperHard
+    case 7: return 0x3BB54AFFu;  // Intermediate
+    case 8: return 0x2F7FE0FFu;  // Wet
+    case 16: return 0xE8202AFFu; // Soft
+    case 17: return 0xF2C400FFu; // Medium
+    case 18: return 0xF0F0F0FFu; // Hard
+    default: return std::nullopt;
+    }
+}
+
 } // namespace tt

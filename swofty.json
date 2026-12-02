@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "moorzii.teammate-tracker",
   "name": "Teammate Tracker",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "author": "Moorzii",
   "description": "See where your teammate is in every race: position, gap, who's gaining, tyres and pit stops, in a card that looks like part of the game's HUD. A recap at the flag, a career head-to-head and points battle, and a warning before a double stack.",
   "license": "MIT",

@@ -679,3 +679,66 @@ TEST(tyre_look_from_icon_name)
     CHECK(!look_from_icon(""));
     CHECK(look_code(*hs) == 1 && look_from_code(look_code(*us))->text == "US" && !look_from_code(0));
 }
+
+// ---- 1.2.2: the game's own tyre colour and letters ----
+
+TEST(argb_from_the_game)
+{
+    CHECK(rgba_from_argb(int64_t(int32_t(0xFFE8002Du))) == 0xE8002DFFu); // signed ARGB, as the database stores it
+    CHECK(rgba_from_argb(0xFFF2C400ll) == 0xF2C400FFu);
+    CHECK(rgba_from_argb(0x00FFFFFFll) == 0xFFFFFFFFu); // no alpha given: opaque
+}
+
+TEST(tyre_letters_from_the_name)
+{
+    CHECK(tyre_letters("HyperSoft") == "HS");
+    CHECK(tyre_letters("UltraSoft") == "US");
+    CHECK(tyre_letters("SuperSoft") == "SS");
+    CHECK(tyre_letters("Soft") == "S");
+    CHECK(tyre_letters("medium") == "M");
+    CHECK(tyre_letters("Hard") == "H");
+    CHECK(tyre_letters("SuperHard") == "SH");
+    CHECK(tyre_letters("Inter") == "I");
+    CHECK(tyre_letters("Intermediate") == "I");
+    CHECK(tyre_letters("Wet") == "W");
+    CHECK(tyre_letters("C3") == "C3");  // anything else: its first two characters, upper case
+    CHECK(tyre_letters("x") == "X");
+    CHECK(tyre_letters("").empty());
+}
+
+TEST(game_tyre_packs_between_threads)
+{
+    GameTyre t{0xF2C400FFu, "S"};
+    auto back = unpack_game_tyre(pack_game_tyre(t));
+    CHECK(back && back->rgba == 0xF2C400FFu && back->text == "S");
+    auto two = unpack_game_tyre(pack_game_tyre({0x9B4FD6FFu, "US"}));
+    CHECK(two && two->text == "US" && two->rgba == 0x9B4FD6FFu);
+    CHECK(!unpack_game_tyre(0));
+}
+
+TEST(colour_read_from_text)
+{
+    CHECK(colour_from_text("#F2C400") == 0xF2C400FFu);
+    CHECK(colour_from_text("F2C400") == 0xF2C400FFu);
+    CHECK(colour_from_text("0xFFF2C400") == 0xF2C400FFu); // ARGB
+    CHECK(colour_from_text("-868352") == rgba_from_argb(-868352));
+    CHECK(!colour_from_text("yellow"));
+    CHECK(!colour_from_text(""));
+}
+
+TEST(colour_by_game_tyre_type)
+{
+    CHECK(colour_for_type(0) == 0xF266B3FFu);  // 2018 HyperSoft, pink
+    CHECK(colour_for_type(1) == 0x9B4FD6FFu);  // UltraSoft, purple
+    CHECK(colour_for_type(2) == 0xE8202AFFu);  // SuperSoft, red
+    CHECK(colour_for_type(3) == 0xF2C400FFu);  // 2018 Soft, yellow
+    CHECK(colour_for_type(4) == 0xF0F0F0FFu);  // 2018 Medium, white
+    CHECK(colour_for_type(5) == 0x5BC8F5FFu);  // 2018 Hard, ice blue
+    CHECK(colour_for_type(6) == 0xF28C28FFu);  // SuperHard, orange
+    CHECK(colour_for_type(7) == 0x3BB54AFFu);  // Inter
+    CHECK(colour_for_type(8) == 0x2F7FE0FFu);  // Wet
+    CHECK(colour_for_type(16) == 0xE8202AFFu); // modern Soft, red
+    CHECK(colour_for_type(17) == 0xF2C400FFu); // modern Medium, yellow
+    CHECK(colour_for_type(18) == 0xF0F0F0FFu); // modern Hard, white
+    CHECK(!colour_for_type(12));               // a type we don't know: no guess
+}

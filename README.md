@@ -23,6 +23,7 @@ If RivaTuner Statistics Server (MSI Afterburner) is running when the game starts
 
 ## Changelog
 
+- **1.2.2**: the tyre takes the colour of the game's own tyre type, so tyre addons' Soft, Medium and Hard match the HUD too.
 - **1.2.1**: the card's tyre is the game's own tyre icon, so it matches addons that restyle the tyres (such as Pirelli Rainbow Tyres); the coloured roundel stays as a fallback.
 - **1.2.0**: a race recap at the flag (both finishing places, best laps and the head-to-head), and your championship points against your teammate's in the card's header in career.
 - **1.1.0**: career head-to-head score on the card with a toast for each point, a pace trend (is your teammate closing or dropping back), and card position presets.
