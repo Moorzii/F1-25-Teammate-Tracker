@@ -716,4 +716,70 @@ inline std::optional<uint32_t> colour_for_type(uint32_t type)
     }
 }
 
+// ---- 1.3: battle alerts ----
+
+struct BattleInput {
+    bool race = false;
+    int laps_done = 0;        // your completed laps: quiet on lap 1
+    bool have_gap = true;
+    double gap_s = 0;         // teammate's gap to the leader minus yours: positive, they're behind you
+    int me_pos = 0, tm_pos = 0;
+    bool me_in_pits = false, tm_in_pits = false;
+    bool safety_car = false;  // safety car or virtual safety car
+};
+
+struct BattleToast {
+    std::string title;        // "TEAMMATE 0.8s BEHIND", "TEAMMATE PASSED YOU", ...
+    int tm_pos = 0;           // the teammate's place, for the detail line
+};
+
+// One notification when the gap closes under 1.0 s (re-armed once it opens past 2.0 s, at most one a minute),
+// and one when you swap places on track (not a pit shuffle, at most one every 20 s). Quiet on lap 1, under a
+// safety car, while either car is in the pit lane, and outside races.
+class BattleAlert {
+public:
+    static constexpr double kClose = 1.0, kRearm = 2.0, kCloseCooldown = 60, kSwapCooldown = 20, kPitShuffle = 10;
+
+    std::optional<BattleToast> step(double now, const BattleInput &in)
+    {
+        if (in.me_in_pits || in.tm_in_pits)
+            last_pit_ = now;
+        std::optional<BattleToast> out;
+        bool quiet = !in.race || in.laps_done < 1 || in.safety_car || in.me_in_pits || in.tm_in_pits;
+
+        // Places: track the order every frame, alert only on a clean swap.
+        if (in.me_pos > 0 && in.tm_pos > 0 && in.me_pos != in.tm_pos) {
+            int order = in.me_pos < in.tm_pos ? 1 : -1; // 1: you're ahead
+            if (order_ != 0 && order != order_ && !quiet && now - last_pit_ >= kPitShuffle &&
+                now - last_swap_ >= kSwapCooldown) {
+                last_swap_ = now;
+                out = BattleToast{order > 0 ? "YOU PASSED YOUR TEAMMATE" : "TEAMMATE PASSED YOU", in.tm_pos};
+            }
+            order_ = order;
+        }
+        if (out || quiet || !in.have_gap)
+            return out;
+
+        // Closing in.
+        double gap = std::fabs(in.gap_s);
+        if (gap > kRearm)
+            armed_ = true;
+        if (armed_ && gap < kClose && now - last_close_ >= kCloseCooldown) {
+            armed_ = false;
+            last_close_ = now;
+            char buf[48];
+            std::snprintf(buf, sizeof buf, "TEAMMATE %.1fs %s", gap, in.gap_s >= 0 ? "BEHIND" : "AHEAD");
+            out = BattleToast{buf, in.tm_pos};
+        }
+        return out;
+    }
+
+    void reset() { *this = BattleAlert{}; }
+
+private:
+    bool armed_ = true;
+    int order_ = 0;
+    double last_close_ = -1e9, last_swap_ = -1e9, last_pit_ = -1e9;
+};
+
 } // namespace tt

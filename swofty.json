@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "moorzii.teammate-tracker",
   "name": "Teammate Tracker",
-  "version": "1.2.2",
+  "version": "1.3.0",
   "author": "Moorzii",
   "description": "See where your teammate is in every race: position, gap, who's gaining, tyres and pit stops, in a card that looks like part of the game's HUD. A recap at the flag, a career head-to-head and points battle, and a warning before a double stack.",
   "license": "MIT",
@@ -35,6 +35,14 @@
       "type": "toggle",
       "label": "Double-stack warning",
       "description": "Show a race notification when you're coming up to the pit entry while your teammate is in the pits.",
+      "default": true,
+      "binds": "native"
+    },
+    {
+      "id": "battle_alerts",
+      "type": "toggle",
+      "label": "Battle alerts",
+      "description": "A race notification when you and your teammate are within a second of each other, and when one of you passes the other.",
       "default": true,
       "binds": "native"
     },

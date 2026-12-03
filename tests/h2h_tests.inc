@@ -742,3 +742,92 @@ TEST(colour_by_game_tyre_type)
     CHECK(colour_for_type(18) == 0xF0F0F0FFu); // modern Hard, white
     CHECK(!colour_for_type(12));               // a type we don't know: no guess
 }
+
+// ---- 1.3.0: battle alerts ----
+
+static BattleInput battle(double gap_s, int me_pos = 5, int tm_pos = 6, int lap = 5)
+{
+    BattleInput b;
+    b.race = true;
+    b.laps_done = lap;
+    b.gap_s = gap_s;
+    b.me_pos = me_pos;
+    b.tm_pos = tm_pos;
+    return b;
+}
+
+TEST(battle_closing_fires_once)
+{
+    BattleAlert a;
+    CHECK(!a.step(0, battle(2.5)));
+    auto f = a.step(1, battle(0.8)); // teammate 0.8 s behind you
+    CHECK(f && f->title == "TEAMMATE 0.8s BEHIND");
+    CHECK(!a.step(2, battle(0.6)));  // still close: no repeat
+    CHECK(!a.step(3, battle(1.5)));  // not far enough apart to re-arm
+    CHECK(!a.step(4, battle(0.9)));
+}
+
+TEST(battle_rearms_after_two_seconds_and_a_minute)
+{
+    BattleAlert a;
+    a.step(0, battle(2.5));
+    CHECK(a.step(1, battle(0.8)));
+    a.step(10, battle(2.4));         // gap opened: re-armed
+    CHECK(!a.step(20, battle(0.7))); // but within 60 s of the last one
+    a.step(70, battle(2.4));
+    auto f = a.step(80, battle(-0.7)); // teammate 0.7 s ahead now
+    CHECK(f && f->title == "TEAMMATE 0.7s AHEAD");
+}
+
+TEST(battle_swap_on_track)
+{
+    BattleAlert a;
+    a.step(0, battle(0.4, 5, 6));
+    auto f = a.step(1, battle(-0.3, 6, 5));
+    CHECK(f && f->title == "TEAMMATE PASSED YOU" && f->tm_pos == 5);
+    auto g = a.step(30, battle(0.2, 5, 6));
+    CHECK(g && g->title == "YOU PASSED YOUR TEAMMATE" && g->tm_pos == 6);
+    CHECK(!a.step(35, battle(-0.2, 6, 5))); // within 20 s of the last swap alert
+}
+
+TEST(battle_no_swap_for_a_pit_shuffle)
+{
+    BattleAlert a;
+    a.step(0, battle(5, 5, 6));
+    BattleInput pit = battle(5, 5, 6);
+    pit.tm_in_pits = true;
+    a.step(1, pit);
+    CHECK(!a.step(5, battle(-20, 7, 6))); // you passed them while they were stopping... no, they rejoined ahead: shuffle
+    CHECK(!a.step(20, battle(-20, 7, 6)));
+}
+
+TEST(battle_quiet_when_it_should_be)
+{
+    BattleAlert a;
+    a.step(0, battle(3));
+    BattleInput b = battle(0.5, 5, 6, 0); // lap 1
+    CHECK(!a.step(1, b));
+    b = battle(0.5);
+    b.safety_car = true;
+    CHECK(!a.step(2, b));
+    b = battle(0.5);
+    b.me_in_pits = true;
+    CHECK(!a.step(3, b));
+    b = battle(0.5);
+    b.race = false;
+    CHECK(!a.step(4, b));
+    b = battle(0.5);
+    b.have_gap = false;
+    CHECK(!a.step(5, b));
+    CHECK(a.step(6, battle(0.5))); // and fires once all is normal again
+}
+
+TEST(battle_reset)
+{
+    BattleAlert a;
+    a.step(0, battle(2.5));
+    CHECK(a.step(1, battle(0.8)));
+    a.reset();
+    a.step(100, battle(2.5));
+    CHECK(a.step(101, battle(0.8)));
+}

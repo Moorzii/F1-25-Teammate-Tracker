@@ -50,5 +50,4 @@ A player running Pirelli Rainbow Tyres asked for the card's tyre to match its co
 ## Ideas for later
 
 - A qualifying card comparing your best lap with your teammate's.
-- Battle alert: a toast when you and your teammate are within a second on track.
 - Head-to-head: check the sprint weekend log (session types) and skip sprints outright if they're distinguishable.

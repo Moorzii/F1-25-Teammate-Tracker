@@ -49,16 +49,17 @@ SWOFTY_SETTING(bool, pit_warning, true);
 SWOFTY_SETTING(std::string_view, card_mode, "always"); // "always" or "radio"
 SWOFTY_SETTING(std::string_view, card_style, "native"); // "native" or "broadcast"
 SWOFTY_SETTING(bool, head_to_head, true);
+SWOFTY_SETTING(bool, battle_alerts, true); // 1.3: a notification when you and your teammate are fighting
 SWOFTY_SETTING(std::string_view, card_position, "editor"); // "editor" or a preset id
 
 namespace {
 
 // BUILD_TEST.bat defines TT_TEST_BUILD: the tag names the test build and the 10 s state lines are on.
 #ifdef TT_TEST_BUILD
-constexpr const char *kVersion = "v1.2.2-tb3";
+constexpr const char *kVersion = "v1.3.0-tb1";
 constexpr bool kStateLines = true;
 #else
-constexpr const char *kVersion = "v1.2.2";
+constexpr const char *kVersion = "v1.3.0";
 constexpr bool kStateLines = false;
 #endif
 #ifdef TT_TEST_BUILD
@@ -109,6 +110,7 @@ struct State {
     bool store_failed_logged = false;
     tt::H2hWatcher h2h;
     tt::PaceTrend trend;
+    tt::BattleAlert battle; // 1.3
     uint32_t trend_generation = 0;
     uint32_t trend_teammate = ~0u;
     int round_logged = -1;
@@ -474,9 +476,33 @@ void frame_inner(PaintView &view)
         g.trend_generation = s.generation;
         g.trend_teammate = tm_id;
         g.trend.reset();
+        g.battle.reset();
     }
     auto sc = live::safety_car(*session);
     g.trend.step(*me, *tm, sc != live::SafetyCar::none); // unknown counts as a safety car: no trend without the data
+
+    // 1.3: battle alerts.
+    if (battle_alerts) {
+        tt::BattleInput bi;
+        bi.race = tt::is_race(s.type);
+        bi.laps_done = int(me->laps_completed);
+        bi.have_gap = me->has_gap && tm->has_gap;
+        bi.gap_s = (double(tm->gap_leader_ms) - double(me->gap_leader_ms)) / 1000.0;
+        bi.me_pos = me->position;
+        bi.tm_pos = tm->position;
+        bi.me_in_pits = me->pit_status != 0;
+        bi.tm_in_pits = tm->pit_status != 0;
+        bi.safety_car = sc == live::SafetyCar::safety_car || sc == live::SafetyCar::virtual_safety_car;
+        if (auto bt = g.battle.step(g.clock, bi)) {
+            char detail[64];
+            if (bt->title.find("PASSED") != std::string::npos)
+                std::snprintf(detail, sizeof detail, "%s - NOW P%d", g.name.surname.c_str(), bt->tm_pos);
+            else
+                std::snprintf(detail, sizeof detail, "%s", g.name.surname.c_str());
+            hud::Result hr = hud::toast(bt->title.c_str(), detail, 4);
+            tlog("battle alert \"%s\" (%s): %s", bt->title.c_str(), detail, hud::name(hr));
+        }
+    }
     std::optional<std::string> score;
     std::string recap_score; // "H2H  R 5-5" for the recap, career only
     refresh_career();

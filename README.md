@@ -17,12 +17,14 @@ If RivaTuner Statistics Server (MSI Afterburner) is running when the game starts
 
 - **Show the card**: *Always* (default), or *When you ask on the radio*: the card pops up for 10 seconds when your engineer answers a teammate status request, and in races it also stays up while your teammate is in the pits and pops up when they rejoin or you swap places.
 - **Card style**: *Native* (default) matches the game's own HUD panels; *Broadcast* matches TV-style overlays, with a full-width band while your teammate pits.
+- **Battle alerts** (on): a race notification when the gap to your teammate drops under a second (TEAMMATE 0.8s BEHIND / AHEAD), and when one of you passes the other on track. Quiet on lap 1, under a safety car and around pit stops.
 - **Card position**: *HUD editor* (default) uses the spot you set in the game's HUD customisation; or pick *Beside the timing tower*, *Bottom left*, *Right side* or *Bottom centre*. Size, opacity and on/off still come from HUD customisation.
 - **Career head-to-head** (on): in Driver Career and My Team, a season score against your teammate. Qualifying goes to whoever starts the main race ahead; the race to whoever finishes ahead (a finisher beats a retirement). Saved per career, reset each season. The header alternates with your championship points against your teammate's.
 - **Double-stack warning** (on by default): a race notification when you're coming up to the pit entry while your teammate is in the pits.
 
 ## Changelog
 
+- **1.3.0**: battle alerts: a race notification when you and your teammate are within a second of each other, and when one of you passes the other.
 - **1.2.2**: the tyre takes the colour of the game's own tyre type, so tyre addons' Soft, Medium and Hard match the HUD too.
 - **1.2.1**: the card's tyre is the game's own tyre icon, so it matches addons that restyle the tyres (such as Pirelli Rainbow Tyres); the coloured roundel stays as a fallback.
 - **1.2.0**: a race recap at the flag (both finishing places, best laps and the head-to-head), and your championship points against your teammate's in the card's header in career.
