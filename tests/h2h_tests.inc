@@ -411,6 +411,34 @@ TEST(short_trend_text)
     CHECK(short_trend("BEHIND YOU") == "BEHIND YOU");
 }
 
+TEST(trend_figure_drops_the_word)
+{
+    CHECK(trend_figure("DROPPING 2.5/LAP") == "2.5/LAP");
+    CHECK(trend_figure("PULLING AWAY 0.4/LAP") == "0.4/LAP");
+    CHECK(trend_figure("2.5/LAP") == "2.5/LAP");
+}
+
+TEST(tyre_row_keeps_wear_by_shortening_trend)
+{
+    auto w = [](std::string_view t) { return float(t.size()); };
+    std::vector<std::string> parts{"11 LAPS", "WEAR 23%"};
+    // Plenty of room: everything whole.
+    auto a = fit_tyre_row(parts, " - ", "DROPPING 2.5/LAP", 60, 2, w, w);
+    CHECK(a.trend == "DROPPING 2.5/LAP" && a.parts == "11 LAPS - WEAR 23%");
+    // Tight (King Devlin's card): the word goes, the wear stays.
+    auto b = fit_tyre_row(parts, " - ", "DROPPING 2.5/LAP", 30, 2, w, w);
+    CHECK(b.trend == "2.5/LAP" && b.parts == "11 LAPS - WEAR 23%");
+    // Too tight even then: short trend, laps only.
+    auto c = fit_tyre_row(parts, " - ", "DROPPING 2.5/LAP", 20, 2, w, w);
+    CHECK(c.trend == "2.5/LAP" && c.parts == "11 LAPS");
+    // No trend: no pad taken.
+    auto d = fit_tyre_row(parts, " - ", "", 18, 2, w, w);
+    CHECK(d.trend.empty() && d.parts == "11 LAPS - WEAR 23%");
+    // Nothing would be gained by shortening: the full trend stays.
+    auto e = fit_tyre_row({"11 LAPS", "", ""}, " - ", "DROPPING 2.5/LAP", 30, 2, w, w);
+    CHECK(e.trend == "DROPPING 2.5/LAP" && e.parts == "11 LAPS");
+}
+
 // ---- Review fixes ----
 
 TEST(watch_round_fixed_for_the_race)

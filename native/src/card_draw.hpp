@@ -253,18 +253,26 @@ inline void draw_native(ov::Paint *p, const CardLayout &L, const CardModel &m, c
     tyre(p, bold, L.X(20), L.Y(r2), 8.5f * s, s, m.tyre, res.tyre_icon, res.tyre_look, res.game_tyre);
     ov::TextStyle label = style(reg, 9.5f * s, kNavLabel, right | middle, 1 * s);
     float edge = W - 12;
-    if (m.has_trend) {
-        float w = dotted(p, L.X(edge), L.Y(r2), label, short_trend(m.gap_label), " - ");
-        triangle(p, L.X(edge) - w - 7 * s, L.Y(r2), 7 * s, m.trend_up, trend_colour(m));
-        edge -= w / s + 12 + 12;
-    } else if (!m.gap_label.empty()) {
-        ov::text(p, L.X(edge), L.Y(r2), label, m.gap_label);
-        edge -= text_w(p, label, m.gap_label) / s + 12;
-    }
     ov::TextStyle small = style(reg, 10.5f * s, m.highlight_tyres ? kGold : kWhite, left | middle);
     float x = 35;
-    std::string line = fit_parts({m.laps, m.wear, m.stops}, " · ", (edge - x) * s,
-                                 [&](std::string_view t) { return text_w(p, small, t); });
+    std::string line;
+    if (m.has_trend) {
+        // 1.3.1: the trend gives up its word before the tyre row gives up the wear.
+        TyreRow row = fit_tyre_row({m.laps, m.wear, m.stops}, " · ", short_trend(m.gap_label), (edge - x) * s,
+                                   24 * s, [&](std::string_view t) { return text_w(p, label, t); },
+                                   [&](std::string_view t) { return text_w(p, small, t); });
+        float w = dotted(p, L.X(edge), L.Y(r2), label, row.trend, " - ");
+        triangle(p, L.X(edge) - w - 7 * s, L.Y(r2), 7 * s, m.trend_up, trend_colour(m));
+        edge -= w / s + 12 + 12;
+        line = row.parts;
+    } else {
+        if (!m.gap_label.empty()) {
+            ov::text(p, L.X(edge), L.Y(r2), label, m.gap_label);
+            edge -= text_w(p, label, m.gap_label) / s + 12;
+        }
+        line = fit_parts({m.laps, m.wear, m.stops}, " · ", (edge - x) * s,
+                         [&](std::string_view t) { return text_w(p, small, t); });
+    }
     clipped_text(p, L.X(x), L.X(edge), L.Y(r2), 16 * s, small, line);
     if (!m.penalty.empty()) {
         float after = x + text_w(p, small, line) / s + 10;

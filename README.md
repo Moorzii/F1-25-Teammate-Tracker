@@ -24,6 +24,7 @@ If RivaTuner Statistics Server (MSI Afterburner) is running when the game starts
 
 ## Changelog
 
+- **1.3.1**: tyre wear stays on the card while the pace trend is showing (the trend shortens to its figure, such as 2.5/LAP, when the row is tight).
 - **1.3.0**: battle alerts: a race notification when you and your teammate are within a second of each other, and when one of you passes the other.
 - **1.2.2**: the tyre takes the colour of the game's own tyre type, so tyre addons' Soft, Medium and Hard match the HUD too.
 - **1.2.1**: the card's tyre is the game's own tyre icon, so it matches addons that restyle the tyres (such as Pirelli Rainbow Tyres); the coloured roundel stays as a fallback.

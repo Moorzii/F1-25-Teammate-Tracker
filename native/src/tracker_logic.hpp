@@ -833,6 +833,38 @@ inline std::string short_trend(std::string_view label)
     return std::string(i == std::string_view::npos ? label : label.substr(i + 3));
 }
 
+// "DROPPING 2.5/LAP" -> "2.5/LAP": the arrow and its colour already say which way the gap is going.
+inline std::string trend_figure(std::string_view label)
+{
+    size_t i = label.rfind(' ');
+    return std::string(i == std::string_view::npos ? label : label.substr(i + 1));
+}
+
+// The Native card's tyre row: tyre parts on the left, the trend on the right. When the full trend would
+// push a tyre part off (wear, usually), the trend loses its word first. `pad` is the room the trend's
+// arrow and gaps take; `tw` measures the trend text, `pw` the tyre parts.
+struct TyreRow {
+    std::string trend, parts;
+};
+
+template <class TrendW, class PartW>
+inline TyreRow fit_tyre_row(const std::vector<std::string> &parts, std::string_view sep, const std::string &trend,
+                            float room, float pad, TrendW tw, PartW pw)
+{
+    auto with = [&](const std::string &t) {
+        float left = room - (t.empty() ? 0.0f : tw(t) + pad);
+        return TyreRow{t, fit_parts(parts, sep, left, pw)};
+    };
+    std::string all;
+    for (const auto &part : parts)
+        if (!part.empty())
+            all += all.empty() ? part : std::string(sep) + part;
+    TyreRow full = with(trend);
+    if (full.parts == all || trend.empty())
+        return full;
+    return with(trend_figure(trend));
+}
+
 // "H2H  Q 7-3  R 5-5" split on "  " -> {"H2H", "Q 7-3", "R 5-5"}: the draw puts a dot between the parts.
 inline std::vector<std::string> split_on(std::string_view text, std::string_view sep)
 {

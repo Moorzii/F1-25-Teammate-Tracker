@@ -56,10 +56,10 @@ namespace {
 
 // BUILD_TEST.bat defines TT_TEST_BUILD: the tag names the test build and the 10 s state lines are on.
 #ifdef TT_TEST_BUILD
-constexpr const char *kVersion = "v1.3.0-tb1";
+constexpr const char *kVersion = "v1.3.1-tb1";
 constexpr bool kStateLines = true;
 #else
-constexpr const char *kVersion = "v1.3.0";
+constexpr const char *kVersion = "v1.3.1";
 constexpr bool kStateLines = false;
 #endif
 #ifdef TT_TEST_BUILD

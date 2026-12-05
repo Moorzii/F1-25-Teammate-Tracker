@@ -22,6 +22,8 @@
 ## Next up
 
 - **Race test (26 Nov, 25% race): all worked.** Card, warning and logging fine with Brad's usual addons.
+- **1.3.1 (5 Dec 2026):** player report (King Devlin): wear came and went. The Native tyre row drops whole parts that don't fit, and the pace trend took the room, so wear only showed when the trend didn't. Fix: `fit_tyre_row` shortens the trend to its figure before giving up a tyre part. Race-tested 3 Dec (laps, wear and stops all fit next to the trend).
+- **1.3.0 (3 Dec 2026):** battle alerts (closing under 1 s, passes), race-tested in an Instant Race against Alonso.
 - **1.2.0 (1 Dec 2026):** race recap at the flag (shows through the post-race cutscene: F1 25 has no cool-down lap, it simulates the rest and cuts to the celebration), championship points battle in the career header (teammate = the other standings row on the player's team). Tested in an F2 career and Instant Races.
 - **1.1.0 (29 Nov 2026):** career head-to-head (Q from the race grid, R from the classification, h2h_<career key>.txt in addon storage, latest race of a round stands), pace trend (last 3 clean laps), card position presets. Race-tested in a career (rounds 2-3) and a 25% Instant Race.
 - **1.0.1 (28 Nov 2026):** card styles after Swofty recommended overlays look native to the game: Native (default, the stock lap panel) and Broadcast (matches Swofty's F1 Broadcast Overlay). Default spot moved right of timing towers; new icon drawn as the Native card.
