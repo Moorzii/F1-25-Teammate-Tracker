@@ -1,11 +1,10 @@
-// Draws the teammate card with swofty/overlay.hpp from a CardModel and a CardLayout (tracker_logic.hpp).
-// Two styles, both 300 x 104 design units:
-//   Native    - the stock HUD's lap panel: a see-through navy rounded panel, a lighter header split into
-//               cells, and a team-colour glow along the bottom.
-//   Broadcast - square grey panels in the style of broadcast overlays: a position column, the surname in
-//               the team colour, and a full-width band while the teammate pits.
-// Text uses the game's own font when it loaded. No game artwork is copied: the badge is the game's own
-// texture, read at runtime.
+// Draws the 2.0 pop-up card with swofty/overlay.hpp. Two styles:
+//   Native    - one more block of the game's own timing tower: a navy header (or, for an event, a solid band in
+//               heavy capitals, as the game's YELLOW FLAG) over one tower row with the gap cell.
+//   Broadcast - a one-driver card in the grammar of F1 Broadcast Overlay's Race Story graphic: position, name and
+//               logo on the left; a coloured tag over label-and-value cells on the right.
+// Text uses the game's own fonts (Formula1 TV Bold and Formula1 Display Regular) read from the player's install;
+// logos are the game's own textures. Nothing is copied from other addons.
 #pragma once
 
 #include <swofty/overlay.hpp>
@@ -15,6 +14,7 @@
 #include <vector>
 
 #include "h2h_logic.hpp"
+#include "popup_logic.hpp"
 #include "tracker_logic.hpp"
 
 namespace tt {
@@ -29,6 +29,7 @@ struct DrawRes {
     uint64_t game_tyre = 0;         // 1.2.2: first choice, pack_game_tyre of the game's colour and letters
     uint32_t team_colour = 0x8A8A96FFu;
     CardStyle style = CardStyle::native;
+    std::string_view reg;           // 2.0: the game's Formula1 Display Regular, empty to use `font`
 };
 
 inline constexpr uint32_t kGold = 0xFFD12EFFu, kWhite = 0xFFFFFFFFu, kInk = 0x15151EFFu,
@@ -116,17 +117,6 @@ inline void clipped_text(ov::Paint *p, float x, float right, float y, float h, c
     ov::pop_clip(p);
 }
 
-// The badge (or nothing), then returns where the name starts.
-inline float badge(ov::Paint *p, const CardLayout &L, const DrawRes &res, float x, float cy, float size,
-                    float gap)
-{
-    if (!res.badge)
-        return x;
-    ov::image(p, "tt_badge", L.X(x), L.Y(cy - size / 2), size * L.s, size * L.s);
-    return x + size + gap;
-}
-
-
 // Text whose parts (split on `sep`) are joined by a small drawn dot: the game's font has no middle dot.
 // Returns the width in pixels; draws only when `draw` is set. The style's alignment places the whole run.
 inline float dotted(ov::Paint *p, float x, float y, ov::TextStyle t, std::string_view text, std::string_view sep,
@@ -166,313 +156,214 @@ inline void triangle(ov::Paint *p, float cx, float cy, float size, bool up, uint
     ov::polygon(p, xy, 3, rgba);
 }
 
-// The trend's triangle colour: green while it goes your way, amber while it goes your teammate's.
-inline uint32_t trend_colour(const CardModel &m)
+inline std::string_view reg_font(const DrawRes &res) { return res.reg.empty() ? res.font : res.reg; }
+
+inline std::string no_p(const std::string &pos) { return pos.rfind("P", 0) == 0 ? pos.substr(1) : pos; }
+
+// The game's logo for the team, size x size design units with its top-left at (x, y); returns the width used.
+inline float logo(ov::Paint *p, const Frame &F, const DrawRes &res, float x, float y, float size)
 {
-    bool tm_behind = m.gap_label.rfind("BEHIND", 0) == 0;
-    bool good = tm_behind ? m.trend_up : !m.trend_up;
-    return good ? 0x5FD07AFFu : 0xF5A623FFu;
+    if (!res.badge)
+        return 0;
+    ov::image(p, "tt_badge", F.X(x), F.Y(y), size * F.s, size * F.s);
+    return size;
 }
 
-// ---- Native: the stock HUD lap panel ----
+// ---- Native ----
 
-inline constexpr uint32_t kNavPanel = 0x141830DCu, kNavOutline = 0xC8CDE166u, kNavHeader = 0x787E9659u,
-                          kNavDivider = 0x0A0C1A99u, kNavText = 0xE4E6EEFFu, kNavLabel = 0xAEB3C6FFu;
+inline constexpr uint32_t kNatHeadBg = 0x121620F0u, kNatRowBg = 0x19212EF0u, kNatGapBg = 0x415465DCu,
+                          kNatSub = 0xA5ACBAFFu, kNatPos = 0xCDD2DAFFu;
 
-inline void draw_native(ov::Paint *p, const CardLayout &L, const CardModel &m, const DrawRes &res)
+// The header: plain (navy, regular weight, grey sub text on the right) or a band in heavy capitals.
+inline void native_header(ov::Paint *p, const Frame &F, const DrawRes &res, const NativeHead &h)
 {
     using namespace ov::align;
-    const float s = L.s, W = kCardW, H = kCardH, R = 6;
-    const std::string_view bold = res.font, reg = res.font;
+    const float s = F.s, W = kNatW, HH = h.band ? kNatBand : kNatHead;
+    if (h.band) {
+        ov::rect(p, F.X(0), F.Y(0), W * s, HH * s, h.rgba);
+        ov::TextStyle t = style(res.font, 27 * s, h.ink, center | middle);
+        fit(p, t, h.text, (W - 24) * s);
+        ov::text(p, F.X(W / 2), F.Y(HH / 2 + 1), t, h.text);
+        return;
+    }
+    ov::rect(p, F.X(0), F.Y(0), W * s, HH * s, kNatHeadBg);
+    ov::TextStyle t = style(reg_font(res), 21 * s, kWhite, left | middle);
+    ov::text(p, F.X(16), F.Y(HH / 2), t, h.text);
+    if (h.sub.empty())
+        return;
+    float used = text_w(p, t, h.text) / s;
+    ov::TextStyle sub = style(reg_font(res), 19 * s, kNatSub, right | middle);
+    float room = (W - 14 - 16 - used - 16) * s, need = dotted(p, 0, 0, sub, h.sub, " · ", false);
+    if (need > room && room > 0)
+        sub.size *= room / need;
+    dotted(p, F.X(W - 14), F.Y(HH / 2), sub, h.sub, " · ");
+}
 
-    // Panel and its thin light outline.
-    ov::rect_rounded(p, L.X(0), L.Y(0), W * s, H * s, R * s, kNavPanel);
+// One tower row with its top at design y `ry`: position, team bar, logo, name, and the gap cell.
+inline void native_row(ov::Paint *p, const Frame &F, const DrawRes &res, float ry, std::string_view pos,
+                       std::string_view name, bool logo_on, std::string_view gap, char tyre_letter, bool tyre_on)
+{
+    using namespace ov::align;
+    const float s = F.s, W = kNatW, R = kNatRow, GC = kNatGapCell, cy = ry + R / 2;
+    const std::string_view reg = reg_font(res);
+    ov::rect(p, F.X(0), F.Y(ry), (W - GC) * s, R * s, kNatRowBg);
+    ov::rect(p, F.X(W - GC), F.Y(ry), GC * s, R * s, kNatGapBg);
+    ov::TextStyle ps = style(reg, 20 * s, kNatPos, center | middle);
+    fit(p, ps, pos, 30 * s);
+    ov::text(p, F.X(18), F.Y(cy), ps, pos);
+    ov::rect(p, F.X(34), F.Y(ry + 9), 2 * s, (R - 18) * s, res.team_colour | 0xFFu);
+    float nx = 44;
+    if (logo_on && res.badge)
+        nx += logo(p, F, res, 44, ry + 8, 22) + 8;
+    ov::TextStyle ns = style(reg, 21 * s, kWhite, left | middle);
+    fit(p, ns, name, (W - GC - nx - 8) * s);
+    ov::text(p, F.X(nx), F.Y(cy + 1), ns, name);
+    if (tyre_on)
+        tyre(p, res.font, F.X(W - GC + 18), F.Y(cy), 11 * s, s, tyre_letter, res.tyre_icon, res.tyre_look,
+             res.game_tyre);
+    ov::TextStyle gs = style(reg, 21 * s, kWhite, right | middle);
+    fit(p, gs, gap, (GC - (tyre_on ? 44 : 16)) * s);
+    ov::text(p, F.X(W - 8), F.Y(cy + 1), gs, gap);
+}
 
-    // Header band, rounded at the top only: the panel shape clipped to the band.
-    const float hh = 20;
-    ov::push_clip(p, L.X(0), L.Y(0), W * s, hh * s);
-    ov::rect_rounded(p, L.X(0), L.Y(0), W * s, H * s, R * s, kNavHeader);
+inline void draw_native(ov::Paint *p, const Frame &F, const CardModel &m, const DrawRes &res, Tag tag)
+{
+    NativeHead h = native_head(m, tag);
+    native_header(p, F, res, h);
+    native_row(p, F, res, h.band ? kNatBand : kNatHead, no_p(m.pos), m.surname, true, native_gap_cell(m, tag),
+               m.tyre, true);
+}
+
+// The recap: RACE RESULT (and the head-to-head score in a career) over your row and your teammate's.
+inline void recap_native(ov::Paint *p, const Frame &F, const Recap &r, const DrawRes &res)
+{
+    NativeHead h;
+    h.text = "RACE RESULT";
+    h.sub = r.score;
+    native_header(p, F, res, h);
+    native_row(p, F, res, kNatHead, no_p(r.me_pos), "YOU", false, r.me_best, 0, false);
+    native_row(p, F, res, kNatHead + kNatRow, no_p(r.tm_pos), r.tm_name, true, r.tm_best, 0, false);
+}
+
+// ---- Broadcast ----
+
+inline constexpr uint32_t kBcBg = 0x1C1D24F0u, kBcLine = 0x3E404CFFu, kBcStripe = 0xFFFFFF09u;
+
+// The Race Story panel: position and name on the left, the tag and its cells on the right.
+inline void bc_panel(ov::Paint *p, const Frame &F, const DrawRes &res, std::string_view pos, std::string_view first,
+                     std::string_view surname, std::string_view line3, const TagLook &tag,
+                     const std::vector<Cell> &cells)
+{
+    using namespace ov::align;
+    const float s = F.s, W = kBcW, H = kBcH;
+    const std::string_view bold = res.font, reg = reg_font(res);
+    ov::rect(p, F.X(0), F.Y(0), W * s, H * s, kBcBg);
+    ov::push_clip(p, F.X(0), F.Y(0), W * s, H * s); // faint diagonal stripes on the right half
+    for (float k = W * 0.45f; k < W; k += 26) {
+        float xy[8] = {F.X(k), F.Y(H), F.X(k + 10), F.Y(H), F.X(k + 10 + H), F.Y(0), F.X(k + H), F.Y(0)};
+        ov::polygon(p, xy, 4, kBcStripe);
+    }
     ov::pop_clip(p);
+    ov::rect_outline(p, F.X(0), F.Y(0), W * s, H * s, 1 * s, kBcLine);
 
-    // Header cells: TEAMMATE | GRID P4 | status, or TEAMMATE | status without a grid slot.
-    const auto cells = native_header_cells(!m.grid.empty(), !m.h2h.empty());
-    const float hy = L.Y(hh / 2);
-    for (size_t i = 1; i + 1 < cells.size(); ++i)
-        ov::rect(p, L.X(cells[i]), L.Y(0), 1 * s, hh * s, kNavDivider);
-    ov::rect(p, L.X(0), L.Y(hh), W * s, 1 * s, kNavDivider);
-    ov::TextStyle cell = style(reg, 9.5f * s, kNavText, center | middle, 1.1f * s);
-    if (m.h2h.empty()) {
-        ov::text(p, L.X((cells[0] + cells[1]) / 2), hy, cell, "TEAMMATE");
-    } else {
-        ov::TextStyle sc = cell;
-        float room = (cells[1] - cells[0] - 10) * s, w = dotted(p, 0, 0, sc, m.h2h, "  ", false);
-        if (w > room && w > 0)
-            sc.size *= room / w, sc.tracking *= room / w;
-        dotted(p, L.X((cells[0] + cells[1]) / 2), hy, sc, m.h2h, "  ");
-    }
-    if (cells.size() == 4)
-        ov::text(p, L.X((cells[1] + cells[2]) / 2), hy, cell, m.grid);
-    const float c_last = cells[cells.size() - 2];
-    ov::TextStyle st = cell;
-    st.rgba = m.chip == ChipKind::amber ? kAmber : m.chip == ChipKind::grey ? kGreyText : kNavText;
-    fit(p, st, m.status, (W - c_last - 10) * s);
-    ov::text(p, L.X((c_last + W) / 2), hy, st, m.status);
-
-    // Team-colour glow along the bottom, under the text.
-    uint32_t team = res.team_colour | 0xFFu;
-    ov::gradient(p, L.X(0), L.Y(70), W * s, (H - 70) * s, clear(team), (team & 0xFFFFFF00u) | 0x8Cu, false,
-                 R * s);
-
-    // Row 1: position, team bar, badge, name; the gap figure on the right.
-    const float r1 = 43;
-    ov::TextStyle pos = style(bold, 22 * s, m.flash_position ? kGold : kWhite, left | middle);
-    fit(p, pos, m.pos, 38 * s);
-    ov::text(p, L.X(12), L.Y(r1), pos, m.pos);
-    ov::rect(p, L.X(54), L.Y(r1 - 11), 3 * s, 22 * s, team);
-    float name_x = badge(p, L, res, 63, r1, 22, 7);
-
-    ov::TextStyle fig = style(reg, 17 * s, kWhite, right | middle);
-    float fig_w = text_w(p, fig, m.gap_figure);
-    float name_right = W - 12 - fig_w / s - 10;
-    ov::text(p, L.X(W - 12), L.Y(r1), fig, m.gap_figure);
-
-    if (m.first.empty()) {
-        ov::TextStyle sur = style(reg, 19 * s, kWhite, left | middle);
-        fit(p, sur, m.surname, (name_right - name_x) * s); // shrink a long name rather than cut it
-        clipped_text(p, L.X(name_x), L.X(name_right), L.Y(r1), 26 * s, sur, m.surname);
-    } else {
-        clipped_text(p, L.X(name_x), L.X(name_right), L.Y(r1 - 9), 14 * s,
-                     style(reg, 10 * s, kNavLabel, left | middle, 0.5f * s), m.first);
-        ov::TextStyle sur = style(reg, 18 * s, kWhite, left | middle);
-        fit(p, sur, m.surname, (name_right - name_x) * s);
-        clipped_text(p, L.X(name_x), L.X(name_right), L.Y(r1 + 5), 22 * s, sur, m.surname);
+    ov::TextStyle ps = style(bold, 30 * s, kWhite, center | middle);
+    fit(p, ps, pos, 42 * s); // room for "14" or "DNF"
+    ov::text(p, F.X(29), F.Y(H / 2 + 1), ps, pos);
+    // Name block: first name small above the surname, the logo straight after the surname at its size (as the
+    // overlay's "Carlos SAINZ" banners), and the head-to-head under it. Without a first name the block centres.
+    const float nx = 58, name_room = W - 235 - nx, logo_size = 20;
+    bool has_first = !first.empty(), has_l3 = !line3.empty();
+    float sy = has_first ? 31 : has_l3 ? 25 : H / 2 + 1, l3y = has_first ? 51 : 46;
+    if (has_first)
+        ov::text(p, F.X(nx), F.Y(12), style(reg, 12 * s, kWhite, left | middle), first);
+    ov::TextStyle sn = style(bold, 24 * s, name_colour(res.team_colour), left | middle);
+    fit(p, sn, surname, (name_room - (res.badge ? logo_size + 6 : 0)) * s);
+    ov::text(p, F.X(nx - 1), F.Y(sy), sn, surname);
+    if (res.badge)
+        logo(p, F, res, nx - 1 + text_w(p, sn, surname) / s + 6, sy - logo_size / 2, logo_size);
+    if (has_l3) {
+        ov::TextStyle l3 = style(reg, 10 * s, kWhite, left | middle);
+        float room = name_room * s, need = dotted(p, 0, 0, l3, line3, "  ", false);
+        if (need > room && room > 0)
+            l3.size *= room / need;
+        dotted(p, F.X(nx), F.Y(l3y), l3, line3, "  ");
     }
 
-    // Row 2: tyre, laps, wear, stops, any penalty; the gap label on the right.
-    const float r2 = 80;
-    tyre(p, bold, L.X(20), L.Y(r2), 8.5f * s, s, m.tyre, res.tyre_icon, res.tyre_look, res.game_tyre);
-    ov::TextStyle label = style(reg, 9.5f * s, kNavLabel, right | middle, 1 * s);
-    float edge = W - 12;
-    ov::TextStyle small = style(reg, 10.5f * s, m.highlight_tyres ? kGold : kWhite, left | middle);
-    float x = 35;
-    std::string line;
-    if (m.has_trend) {
-        // 1.3.1: the trend gives up its word before the tyre row gives up the wear.
-        TyreRow row = fit_tyre_row({m.laps, m.wear, m.stops}, " · ", short_trend(m.gap_label), (edge - x) * s,
-                                   24 * s, [&](std::string_view t) { return text_w(p, label, t); },
-                                   [&](std::string_view t) { return text_w(p, small, t); });
-        float w = dotted(p, L.X(edge), L.Y(r2), label, row.trend, " - ");
-        triangle(p, L.X(edge) - w - 7 * s, L.Y(r2), 7 * s, m.trend_up, trend_colour(m));
-        edge -= w / s + 12 + 12;
-        line = row.parts;
-    } else {
-        if (!m.gap_label.empty()) {
-            ov::text(p, L.X(edge), L.Y(r2), label, m.gap_label);
-            edge -= text_w(p, label, m.gap_label) / s + 12;
-        }
-        line = fit_parts({m.laps, m.wear, m.stops}, " · ", (edge - x) * s,
-                         [&](std::string_view t) { return text_w(p, small, t); });
+    const float rx = W - 117, room = 220;
+    ov::text(p, F.X(rx), F.Y(17), style(bold, 11 * s, tag.rgba, center | middle), tag.text);
+    ov::TextStyle lab = style(reg, 10 * s, kWhite, left | middle), val = style(bold, 17 * s, kWhite, left | middle);
+    auto total = [&] {
+        float t = 0;
+        for (const Cell &c : cells)
+            t += text_w(p, lab, c.label) + 5 * s + text_w(p, val, c.value) + 14 * s;
+        return cells.empty() ? 0.0f : t - 14 * s;
+    };
+    float tw = total();
+    if (tw > room * s && tw > 0) {
+        float k = room * s / tw;
+        lab.size *= k;
+        val.size *= k;
+        tw = total();
     }
-    clipped_text(p, L.X(x), L.X(edge), L.Y(r2), 16 * s, small, line);
-    if (!m.penalty.empty()) {
-        float after = x + text_w(p, small, line) / s + 10;
-        ov::TextStyle pen = style(reg, 10.5f * s, kAmber, left | middle);
-        clipped_text(p, L.X(after), L.X(edge), L.Y(r2), 16 * s, pen, m.penalty);
+    float cx = F.X(rx) - tw / 2;
+    for (const Cell &c : cells) {
+        ov::text(p, cx, F.Y(40), lab, c.label);
+        cx += text_w(p, lab, c.label) + 5 * s;
+        val.rgba = c.rgba;
+        ov::text(p, cx, F.Y(39), val, c.value);
+        cx += text_w(p, val, c.value) + 14 * s;
     }
-
-    ov::rect_rounded_outline(p, L.X(0), L.Y(0), W * s, H * s, R * s, 1 * s, kNavOutline);
 }
 
-// ---- Broadcast: square grey panels, as broadcast overlays draw them ----
-
-inline constexpr uint32_t kBcPanel = 0x302E38F0u, kBcHeader = 0x1F1D24F0u, kBcPosCol = 0x151418F0u,
-                          kBcStrip = 0x26242CF0u, kBcDivider = 0xDCDCE647u, kBcLabel = 0xA9A7B3FFu,
-                          kBcGreen = 0x7EE08FFFu, kBcRed = 0xD00604FFu, kBcBandInk = 0x151418FFu;
-
-inline void draw_broadcast(ov::Paint *p, const CardLayout &L, const CardModel &m, const DrawRes &res)
+inline void draw_broadcast(ov::Paint *p, const Frame &F, const CardModel &m, const DrawRes &res, Tag tag)
 {
-    using namespace ov::align;
-    const float s = L.s, W = kCardW;
-    const std::string_view bold = res.font, reg = res.font;
-    const auto band = status_band(m);
-
-    // Header: TEAMMATE on the left; the status on the right, or the grid slot while a band says the status.
-    ov::rect(p, L.X(0), L.Y(0), W * s, 18 * s, kBcHeader);
-    if (m.h2h.empty())
-        ov::text(p, L.X(10), L.Y(9), style(bold, 9.5f * s, kBcLabel, left | middle, 1.4f * s), "TEAMMATE");
-    else
-        dotted(p, L.X(10), L.Y(9), style(bold, 9.5f * s, kWhite, left | middle, 1.2f * s), m.h2h, "  ");
-    if (band) {
-        if (!m.grid.empty())
-            ov::text(p, L.X(W - 10), L.Y(9), style(bold, 9.5f * s, kBcLabel, right | middle, 1.2f * s), m.grid);
-    } else {
-        uint32_t c = m.chip == ChipKind::grey ? kBcLabel : kBcGreen;
-        ov::text(p, L.X(W - 10), L.Y(9), style(bold, 9.5f * s, c, right | middle, 1.2f * s), m.status);
-    }
-
-    // Name row: the position column, badge, first name and the surname in the team colour.
-    ov::rect(p, L.X(0), L.Y(18), W * s, 62 * s, kBcPanel);
-    ov::rect(p, L.X(0), L.Y(18), 40 * s, 32 * s, kBcPosCol);
-    std::string num = pos_number(m.pos);
-    ov::TextStyle pos = style(bold, 20 * s, m.flash_position ? kBcRed : kWhite, center | middle);
-    fit(p, pos, num, 34 * s);
-    ov::text(p, L.X(20), L.Y(34), pos, num);
-    float x = badge(p, L, res, 48, 34, 22, 8);
-    ov::push_clip(p, L.X(x), L.Y(18), (W - 8 - x) * s, 32 * s);
-    ov::TextStyle sur = style(bold, 16 * s, name_colour(res.team_colour), left | middle, 0.4f * s);
-    ov::TextStyle first = style(reg, 13 * s, kWhite, left | middle);
-    float room = (W - 8 - x) * s, sur_w = text_w(p, sur, m.surname);
-    float first_w = m.first.empty() ? 0 : text_w(p, first, m.first) + 6 * s;
-    if (first_w > 0 && first_w + sur_w <= room) { // the first name only when both fit
-        ov::text(p, L.X(x), L.Y(34), first, m.first);
-        x += first_w / s;
-        room -= first_w;
-    }
-    fit(p, sur, m.surname, room); // a long surname shrinks rather than gets cut
-    ov::text(p, L.X(x), L.Y(34), sur, m.surname);
-    ov::pop_clip(p);
-    ov::rect(p, L.X(0), L.Y(50), W * s, 1 * s, kBcDivider);
-
-    // Gap row, or the band.
-    const float gy = 65.5f;
-    if (band) {
-        ov::rect(p, L.X(0), L.Y(51), W * s, 29 * s, band->rgba);
-        uint32_t ink = band->rgba == kBandYellow ? kBcBandInk : kWhite;
-        ov::text(p, L.X(W / 2), L.Y(gy), style(bold, 14 * s, ink, center | middle, 1.6f * s), band->text);
-    } else {
-        ov::TextStyle fig = style(bold, 16 * s, kWhite, left | middle);
-        ov::text(p, L.X(12), L.Y(gy), fig, m.gap_figure);
-        float lx = L.X(12) + text_w(p, fig, m.gap_figure) + 8 * s;
-        ov::TextStyle lab = style(bold, 9.5f * s, kBcLabel, left | middle, 1.1f * s);
-        if (m.has_trend) {
-            triangle(p, lx + 4 * s, L.Y(gy), 7 * s, m.trend_up, trend_colour(m));
-            lx += 12 * s;
-            // The short form ("PULLING AWAY 1.3/LAP"): the gap's sign already says ahead or behind.
-            std::string text = short_trend(m.gap_label);
-            lab.tracking = 0.5f * s;
-            float room = L.X(m.grid.rfind("GRID ", 0) == 0 ? 206 : W - 10) - lx, w = text_w(p, lab, text);
-            if (w > room && w > 0)
-                lab.size *= room / w, lab.tracking *= room / w;
-            ov::text(p, lx, L.Y(gy), lab, text);
-        } else if (!m.gap_label.empty()) {
-            ov::text(p, lx, L.Y(gy), lab, m.gap_label);
-        }
-        if (m.grid.rfind("GRID ", 0) == 0) {
-            ov::rect(p, L.X(214), L.Y(57), 1 * s, 17 * s, kBcDivider);
-            std::string slot = m.grid.substr(5);
-            ov::TextStyle val = style(bold, 14 * s, kWhite, right | middle);
-            ov::text(p, L.X(W - 12), L.Y(gy), val, slot);
-            ov::text(p, L.X(W - 12) - text_w(p, val, slot) - 6 * s, L.Y(gy),
-                     style(bold, 9.5f * s, kBcLabel, right | middle, 1.1f * s), "GRID");
-        }
-    }
-
-    // Bottom strip: the tyre, laps and wear; stops and any penalty on the right.
-    ov::rect(p, L.X(0), L.Y(80), W * s, 24 * s, kBcStrip);
-    const float sy = L.Y(92);
-    tyre(p, bold, L.X(15), sy, 8.5f * s, s, m.tyre, res.tyre_icon, res.tyre_look, res.game_tyre);
-    float edge = W - 10;
-    ov::TextStyle small = style(reg, 10.5f * s, kWhite, right | middle);
-    ov::text(p, L.X(edge), sy, small, m.stops);
-    edge -= text_w(p, small, m.stops) / s + 10;
-    if (!m.penalty.empty()) {
-        ov::TextStyle pen = small;
-        pen.rgba = kAmber;
-        ov::text(p, L.X(edge), sy, pen, m.penalty);
-        edge -= text_w(p, pen, m.penalty) / s + 10;
-    }
-    clipped_text(p, L.X(31), L.X(edge), sy, 18 * s,
-                 style(reg, 10.5f * s, m.highlight_tyres ? kGold : kWhite, left | middle), tyre_text(m));
+    bc_panel(p, F, res, no_p(m.pos), m.first, m.surname, m.h2h, tag_look(tag), bc_cells(m, tag));
 }
 
-
-// ---- 1.2: the race recap ----
-
-// One recap row: name, finishing place, best lap.
-struct RecapRow {
-    std::string_view name, pos, best;
-};
-
-inline void recap_native(ov::Paint *p, const CardLayout &L, const Recap &r, const DrawRes &res)
+inline void recap_broadcast(ov::Paint *p, const Frame &F, const Recap &r, const CardModel &m, const DrawRes &res)
 {
-    using namespace ov::align;
-    const float s = L.s, W = kCardW, H = kCardH, R = 6, hh = 20;
-    const std::string_view font = res.font;
-    ov::rect_rounded(p, L.X(0), L.Y(0), W * s, H * s, R * s, kNavPanel);
-    ov::push_clip(p, L.X(0), L.Y(0), W * s, hh * s);
-    ov::rect_rounded(p, L.X(0), L.Y(0), W * s, H * s, R * s, kNavHeader);
-    ov::pop_clip(p);
-    ov::rect(p, L.X(0), L.Y(hh), W * s, 1 * s, kNavDivider);
-    ov::TextStyle cell = style(font, 9.5f * s, kNavText, center | middle, 1.1f * s);
-    if (r.score.empty()) {
-        ov::text(p, L.X(W / 2), L.Y(hh / 2), cell, "RACE RESULT");
-    } else {
-        ov::rect(p, L.X(176), L.Y(0), 1 * s, hh * s, kNavDivider);
-        ov::text(p, L.X(88), L.Y(hh / 2), cell, "RACE RESULT");
-        dotted(p, L.X(238), L.Y(hh / 2), cell, r.score, "  ");
-    }
-    uint32_t team = res.team_colour | 0xFFu;
-    ov::gradient(p, L.X(0), L.Y(70), W * s, (H - 70) * s, clear(team), (team & 0xFFFFFF00u) | 0x8Cu, false, R * s);
-    const RecapRow rows[2] = {{"YOU", r.me_pos, r.me_best}, {r.tm_name, r.tm_pos, r.tm_best}};
-    for (int i = 0; i < 2; ++i) {
-        float y = L.Y(i == 0 ? 42 : 78);
-        ov::TextStyle name = style(font, 13 * s, i == 0 ? kNavLabel : kWhite, left | middle, 0.4f * s);
-        fit(p, name, rows[i].name, 96 * s);
-        ov::text(p, L.X(12), y, name, rows[i].name);
-        ov::TextStyle pos = style(font, 20 * s, kWhite, left | middle);
-        fit(p, pos, rows[i].pos, 56 * s);
-        ov::text(p, L.X(114), y, pos, rows[i].pos);
-        ov::TextStyle best = style(font, 14 * s, kWhite, right | middle);
-        ov::text(p, L.X(W - 12), y, best, rows[i].best);
-        float bw = text_w(p, best, rows[i].best);
-        ov::text(p, L.X(W - 12) - bw - 6 * s, y, style(font, 8.5f * s, kNavLabel, right | middle, 1 * s), "BEST");
-    }
-    ov::rect_rounded_outline(p, L.X(0), L.Y(0), W * s, H * s, R * s, 1 * s, kNavOutline);
+    std::vector<Cell> cells{{"YOU:", r.me_pos}, {"BEST:", r.tm_best}};
+    bc_panel(p, F, res, no_p(r.tm_pos), m.first, r.tm_name, r.score, TagLook{"RACE RESULT", kWhite, kInkBlack},
+             cells);
 }
 
-inline void recap_broadcast(ov::Paint *p, const CardLayout &L, const Recap &r, const DrawRes &res)
+// ---- The card ----
+
+// The card's design size in this style (the slot box is fitted to it).
+inline void design_size(const CardModel &m, CardStyle st, Tag tag, float &dw, float &dh)
 {
-    using namespace ov::align;
-    const float s = L.s, W = kCardW;
-    const std::string_view font = res.font;
-    ov::rect(p, L.X(0), L.Y(0), W * s, 18 * s, kBcHeader);
-    ov::text(p, L.X(10), L.Y(9), style(font, 9.5f * s, kBcLabel, left | middle, 1.4f * s), "RACE RESULT");
-    if (!r.score.empty())
-        dotted(p, L.X(W - 10), L.Y(9), style(font, 9.5f * s, kWhite, right | middle, 1.2f * s), r.score, "  ");
-    const RecapRow rows[2] = {{"YOU", r.me_pos, r.me_best}, {r.tm_name, r.tm_pos, r.tm_best}};
-    for (int i = 0; i < 2; ++i) {
-        float top = i == 0 ? 18 : 61, mid = top + 21.5f;
-        ov::rect(p, L.X(0), L.Y(top), W * s, 43 * s, i == 0 ? kBcPanel : kBcStrip);
-        ov::rect(p, L.X(0), L.Y(top), 46 * s, 43 * s, kBcPosCol);
-        std::string pos(rows[i].pos.rfind("P", 0) == 0 ? rows[i].pos.substr(1) : rows[i].pos);
-        ov::TextStyle ps = style(font, 18 * s, kWhite, center | middle);
-        fit(p, ps, pos, 40 * s);
-        ov::text(p, L.X(23), L.Y(mid), ps, pos);
-        uint32_t c = i == 0 ? kWhite : name_colour(res.team_colour);
-        ov::TextStyle name = style(font, 15 * s, c, left | middle, 0.4f * s);
-        fit(p, name, rows[i].name, 130 * s);
-        ov::text(p, L.X(56), L.Y(mid), name, rows[i].name);
-        ov::TextStyle best = style(font, 14 * s, kWhite, right | middle);
-        ov::text(p, L.X(W - 10), L.Y(mid), best, rows[i].best);
-        float bw = text_w(p, best, rows[i].best);
-        ov::text(p, L.X(W - 10) - bw - 6 * s, L.Y(mid), style(font, 8.5f * s, kBcLabel, right | middle, 1 * s),
-                 "BEST");
+    if (st == CardStyle::broadcast) {
+        dw = kBcW;
+        dh = kBcH;
+        return;
     }
-    ov::rect(p, L.X(0), L.Y(61), W * s, 1 * s, kBcDivider);
+    dw = kNatW;
+    dh = m.recap ? kNatHead + 2 * kNatRow : native_height(native_head(m, tag).band);
 }
 
-inline void draw_card(ov::Paint *p, const CardLayout &L, const CardModel &m, const DrawRes &res, float opacity)
+// Draws the card into the slot box: fitted at the box's top-left, wiped in from the left by `reveal`.
+inline void draw_card(ov::Paint *p, float x, float y, float w, float h, const CardModel &m, const DrawRes &res,
+                      Tag tag, float reveal, float opacity)
 {
+    if (reveal <= 0)
+        return;
+    float dw = 0, dh = 0;
+    design_size(m, res.style, tag, dw, dh);
+    // Fit on the larger Native height so the card keeps one scale whatever its header.
+    float fit_h = res.style == CardStyle::broadcast ? kBcH : kNatBand + 2 * kNatRow;
+    Frame F = fit_frame(x, y, w, h, dw, fit_h);
     ov::push_opacity(p, opacity);
+    ov::push_clip(p, F.X(0), F.Y(0), dw * F.s * reveal, dh * F.s);
     if (m.recap) {
         if (res.style == CardStyle::broadcast)
-            recap_broadcast(p, L, *m.recap, res);
+            recap_broadcast(p, F, *m.recap, m, res);
         else
-            recap_native(p, L, *m.recap, res);
+            recap_native(p, F, *m.recap, res);
     } else if (res.style == CardStyle::broadcast)
-        draw_broadcast(p, L, m, res);
+        draw_broadcast(p, F, m, res, tag);
     else
-        draw_native(p, L, m, res);
+        draw_native(p, F, m, res, tag);
+    ov::pop_clip(p);
     ov::pop_opacity(p);
 }
 

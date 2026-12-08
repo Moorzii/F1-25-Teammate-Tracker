@@ -159,6 +159,8 @@ inline GapText gap_text(const CarView &me, const CarView &tm, float track_length
         return {"–", ""};
 
     double s = (tm.gap_leader_ms - me.gap_leader_ms) / 1000.0;
+    if (std::fabs(s) < 0.05) // level, as just after a pass: "+/-", as the game's own tower writes it
+        return {"+/-", label};
     char buf[32];
     std::snprintf(buf, sizeof buf, "%c%.1f", s >= 0 ? '+' : '-', std::fabs(s));
     return {buf, label};
@@ -234,6 +236,14 @@ inline NameParts split_name(std::string_view full, bool reversed)
     if (sp == std::string_view::npos)
         return {"", upper_latin1(full)};
     return {std::string(full.substr(0, sp)), upper_latin1(full.substr(sp + 1))};
+}
+
+// 2.0: a one-word display name ("Latifi") has no first name; the driver's identity record may hold one.
+inline void fill_first(NameParts &n, std::string_view identity_first)
+{
+    if (!n.first.empty() || identity_first.empty() || upper_latin1(identity_first) == n.surname)
+        return;
+    n.first = std::string(identity_first);
 }
 
 inline std::string tyre_line(const CarView &c)
@@ -583,6 +593,7 @@ struct CardModel {
     bool has_trend = false;       // 1.1: gap_label holds the pace trend
     bool trend_up = false;        // the gap between you is growing
     std::optional<Recap> recap;   // 1.2: set while the race recap shows
+    int tyre_laps = -1, wear_pct = -1, stop_count = 0; // 2.0: the same data as laps, wear and stops, as numbers
 };
 
 // Short-lived card cues, kept between frames.
@@ -648,6 +659,9 @@ inline CardModel build_card(const CarView &me, const CarView &tm, float track_le
     if (tm.worst_wear >= 0)
         m.wear = "WEAR " + std::to_string(int(std::lround(tm.worst_wear))) + "%";
     m.stops = stops_text(tm.pit_stops);
+    m.tyre_laps = tm.tyre_stint_laps;
+    m.wear_pct = tm.worst_wear >= 0 ? int(std::lround(tm.worst_wear)) : -1;
+    m.stop_count = tm.pit_stops;
     m.status = status_label(st);
     m.chip = (st == Status::pit_lane || st == Status::pit_box) ? ChipKind::amber
              : (st == Status::out || st == Status::finished) ? ChipKind::grey
@@ -673,6 +687,9 @@ inline CardModel sample_card()
     m.wear = "WEAR 38%";
     m.stops = "1 STOP";
     m.status = "ON TRACK";
+    m.tyre_laps = 14;
+    m.wear_pct = 38;
+    m.stop_count = 1;
     return m;
 }
 
@@ -991,33 +1008,5 @@ inline bool is_teammate_answer(std::string_view stem, int teammate_position)
 }
 
 inline constexpr double kAskSeconds = 10.0, kMomentSeconds = 8.0;
-
-// When the card shows in "when you ask on the radio" mode: for kAskSeconds after the engineer answers a
-// teammate-status request; in races also all the time the teammate is in the pits, and for kMomentSeconds
-// after they rejoin or you swap places (in practice and qualifying cars sit in the garage, so only the
-// radio request shows it there). In "always" mode it always shows.
-struct CardPopup {
-    double until = -1;
-    bool init = false, last_in = false, last_flash = false;
-
-    void asked(double now_s) { until = std::max(until, now_s + kAskSeconds); }
-
-    bool shown(double now_s, bool radio_only, const CardModel &m, bool race = true)
-    {
-        bool in = race && m.chip == ChipKind::amber;
-        if (init && race) {
-            if (last_in && !in && m.chip == ChipKind::green)
-                until = std::max(until, now_s + kMomentSeconds);
-            if (m.flash_position && !last_flash)
-                until = std::max(until, now_s + kMomentSeconds);
-        }
-        init = true;
-        last_in = in;
-        last_flash = m.flash_position;
-        if (!radio_only)
-            return true;
-        return in || now_s < until;
-    }
-};
 
 } // namespace tt

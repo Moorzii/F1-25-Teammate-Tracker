@@ -910,67 +910,6 @@ TEST(radio_answer_matches_teammate)
     CHECK(!is_teammate_answer("eng_dry_20_new_01", 8));
 }
 
-TEST(popup_always_mode)
-{
-    CardPopup p;
-    CHECK(p.shown(0, false, sample_card()));
-}
-
-TEST(popup_radio_mode_hidden_until_asked)
-{
-    CardPopup p;
-    CardModel m = sample_card();
-    CHECK(!p.shown(0, true, m));
-    p.asked(5);
-    CHECK(p.shown(5, true, m));
-    CHECK(p.shown(14.5, true, m));
-    CHECK(!p.shown(15.5, true, m)); // 10 s after the answer
-}
-
-TEST(popup_radio_mode_key_moments)
-{
-    CardPopup p;
-    CardModel m = sample_card();
-    CHECK(!p.shown(0, true, m));
-    m.chip = ChipKind::amber; // the teammate goes into the pits
-    CHECK(p.shown(1, true, m));
-    CHECK(p.shown(8.5, true, m));
-    CHECK(p.shown(30, true, m)); // stays up while they're in the pits
-    m.chip = ChipKind::green; // back out: 8 s more
-    CHECK(p.shown(31, true, m));
-    CHECK(p.shown(38.5, true, m));
-    CHECK(!p.shown(39.5, true, m));
-    m.flash_position = true; // you swap places
-    CHECK(p.shown(50, true, m));
-    m.flash_position = false;
-    CHECK(p.shown(57.5, true, m));
-    CHECK(!p.shown(58.5, true, m));
-}
-
-TEST(popup_out_or_finished_no_pop)
-{
-    CardPopup p;
-    CardModel m = sample_card();
-    p.shown(0, true, m);
-    m.chip = ChipKind::grey; // retired: the warning is moot, no pop
-    m.status = "OUT";
-    CHECK(!p.shown(1, true, m));
-}
-
-TEST(popup_practice_only_on_request)
-{
-    CardPopup p;
-    CardModel m = sample_card();
-    CHECK(!p.shown(0, true, m, false));
-    m.chip = ChipKind::amber; // in the garage in practice: not a reason to show it
-    CHECK(!p.shown(1, true, m, false));
-    m.chip = ChipKind::green; // leaves the garage: no pop either
-    CHECK(!p.shown(2, true, m, false));
-    p.asked(3);
-    CHECK(p.shown(3, true, m, false));
-    CHECK(!p.shown(13.5, true, m, false));
-}
-
 TEST(style_parse)
 {
     CHECK(parse_style("native") == CardStyle::native);
@@ -1031,6 +970,7 @@ TEST(native_header_cell_edges)
 }
 
 #include "h2h_tests.inc"
+#include "popup_tests.inc"
 
 int main()
 {

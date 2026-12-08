@@ -396,7 +396,10 @@ inline Preset parse_preset(std::string_view v)
     return Preset::editor;
 }
 
-// The preset's box in pixels: the slot's size (0.15 x 0.09 of the screen) times the HUD editor's scale, from the
+// 2.0: the card slot's size as a share of the screen: 453 x 126 at 1080p, the Native card with an event band.
+inline constexpr float kSlotW = 0.236f, kSlotH = 0.117f;
+
+// The preset's box in pixels: the slot's size (kSlotW x kSlotH of the screen) times the HUD editor's scale, from the
 // preset's top-left corner, kept on screen. Nothing for the HUD editor's own placement.
 inline std::optional<Box> preset_rect(Preset p, float fb_w, float fb_h, float scale)
 {
@@ -404,13 +407,13 @@ inline std::optional<Box> preset_rect(Preset p, float fb_w, float fb_h, float sc
     switch (p) {
     case Preset::beside_tower: fx = 0.185f, fy = 0.47f; break;
     case Preset::bottom_left: fx = 0.02f, fy = 0.80f; break;
-    case Preset::right_side: fx = 0.83f, fy = 0.40f; break;
-    case Preset::bottom_centre: fx = 0.425f, fy = 0.82f; break;
+    case Preset::right_side: fx = 0.75f, fy = 0.40f; break;
+    case Preset::bottom_centre: fx = 0.382f, fy = 0.80f; break;
     default: return std::nullopt;
     }
     if (!(scale > 0))
         scale = 1;
-    Box b{fx * fb_w, fy * fb_h, 0.15f * fb_w * scale, 0.09f * fb_h * scale};
+    Box b{fx * fb_w, fy * fb_h, kSlotW * fb_w * scale, kSlotH * fb_h * scale};
     b.x = std::fmax(0.0f, std::fmin(b.x, fb_w - b.w));
     b.y = std::fmax(0.0f, std::fmin(b.y, fb_h - b.h));
     return b;

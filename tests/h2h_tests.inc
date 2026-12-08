@@ -328,19 +328,20 @@ TEST(preset_editor_none)
 TEST(preset_rects)
 {
     auto b = preset_rect(Preset::beside_tower, 1920, 1080, 1);
-    CHECK(b && near_box(*b, 355.2f, 507.6f, 288, 97.2f));
+    // 2.0: the slot is 0.236 x 0.117 of the screen (453 x 126 at 1080p, the Native card with an event band)
+    CHECK(b && near_box(*b, 355.2f, 507.6f, 453.12f, 126.36f));
     auto l = preset_rect(Preset::bottom_left, 1920, 1080, 1);
-    CHECK(l && near_box(*l, 38.4f, 864, 288, 97.2f));
+    CHECK(l && near_box(*l, 38.4f, 864, 453.12f, 126.36f));
     auto r = preset_rect(Preset::right_side, 1920, 1080, 1);
-    CHECK(r && near_box(*r, 1593.6f, 432, 288, 97.2f));
+    CHECK(r && near_box(*r, 1440, 432, 453.12f, 126.36f));
     auto c = preset_rect(Preset::bottom_centre, 1920, 1080, 1);
-    CHECK(c && near_box(*c, 816, 885.6f, 288, 97.2f));
+    CHECK(c && near_box(*c, 733.44f, 864, 453.12f, 126.36f));
 }
 
 TEST(preset_scaled_clamped)
 {
     auto r = preset_rect(Preset::right_side, 1920, 1080, 2);
-    CHECK(r && r->w == 576 && r->x + r->w <= 1920.01f && r->x >= 0);
+    CHECK(r && r->w > 906.2f && r->w < 906.3f && r->x + r->w <= 1920.01f && r->x >= 0);
     auto c = preset_rect(Preset::bottom_centre, 1920, 1080, 2);
     CHECK(c && c->y + c->h <= 1080.01f);
 }

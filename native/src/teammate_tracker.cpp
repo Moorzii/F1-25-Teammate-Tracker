@@ -33,6 +33,7 @@
 #include <vector>
 
 #include "card_draw.hpp"
+#include "popup_logic.hpp"
 #include "h2h_logic.hpp"
 #include "tracker_logic.hpp"
 
@@ -46,7 +47,8 @@ namespace sp = swofty::speech;
 #endif
 
 SWOFTY_SETTING(bool, pit_warning, true);
-SWOFTY_SETTING(std::string_view, card_mode, "always"); // "always" or "radio"
+SWOFTY_SETTING(std::string_view, card_mode, "popup"); // 2.0: "popup" or "always" ("radio", from 1.x, is "popup")
+SWOFTY_SETTING(std::string_view, show_key, "off");   // 2.0: "off", "f5", "f6" or "f8": shows the TYRES card
 SWOFTY_SETTING(std::string_view, card_style, "native"); // "native" or "broadcast"
 SWOFTY_SETTING(bool, head_to_head, true);
 SWOFTY_SETTING(bool, battle_alerts, true); // 1.3: a notification when you and your teammate are fighting
@@ -56,10 +58,10 @@ namespace {
 
 // BUILD_TEST.bat defines TT_TEST_BUILD: the tag names the test build and the 10 s state lines are on.
 #ifdef TT_TEST_BUILD
-constexpr const char *kVersion = "v1.3.1-tb1";
+constexpr const char *kVersion = "v2.0.0-tb4";
 constexpr bool kStateLines = true;
 #else
-constexpr const char *kVersion = "v1.3.1";
+constexpr const char *kVersion = "v2.0.0";
 constexpr bool kStateLines = false;
 #endif
 #ifdef TT_TEST_BUILD
@@ -74,7 +76,8 @@ constexpr uint32_t kNeutral = 0x8A8A96FFu;
 
 // The card's own row in the game's HUD customisation; the same id, rect and anchor as hud/slots.json.
 static_assert(tt::kHudCutscene == SWOFTY_LIVE_HUD_CUTSCENE, "the recap's cutscene bit");
-constexpr hs::Slot kCardSlot{"card", "Teammate Tracker", 0.185f, 0.47f, 0.15f, 0.09f, hs::Anchor::left};
+// 2.0: under the game's timing tower (five rows), sized for the Native card with an event band.
+constexpr hs::Slot kCardSlot{"card", "Teammate Tracker", 0.026f, 0.345f, tt::kSlotW, tt::kSlotH, hs::Anchor::top_left};
 constexpr double kNameRetry = 1.0;   // seconds between name reads while the game has none yet
 
 void tlog(const char *fmt, ...)
@@ -96,10 +99,13 @@ struct State {
     double next_name_try = 0;
     bool have_name = false;
     tt::NameParts name;
+    double next_first_try = 0; // 2.0: a one-word name waits for the driver record's first name
+    int first_tries = 0;
+    bool first_logged = false;
     uint64_t logged_needed[2] = {~0ull, ~0ull}; // player, teammate: the needed bits last logged
     int live_state = -1;                        // -1 not logged yet, 0 off, 1 on
     tt::CardFx fx;
-    tt::CardPopup popup;
+    tt::CardShow show; // 2.0: the pop-up card
     double force_until = 0;                     // test builds: F9's fake pit stop
     uint32_t udp_colour = 0;                    // the teammate's livery colour from UDP, 0 none
     // 1.1: the career head-to-head and the pace trend
@@ -130,6 +136,8 @@ struct PaintView {
     uint8_t hidden_by = 0; // 1.2: SWOFTY_LIVE_HUD_* bits while the HUD is hidden
     tt::CardModel model;
     uint32_t udp_colour = 0;
+    tt::Tag tag = tt::Tag::teammate; // 2.0: what the card is about, and how far it has wiped in
+    float reveal = 1;
 };
 
 std::mutex g_view_mu;
@@ -137,7 +145,10 @@ PaintView g_view;
 std::atomic<bool> g_f9{false};
 std::atomic<int> g_radio_said{0}; // the N of the engineer's last "They're Nth", 0 none
 std::atomic<uint64_t> g_badge_want{~0ull}; // generation << 32 | teammate vehicle: whose badge to load
-std::atomic<bool> g_font_ok{false}; // "tt_font": the game's bold font (it ships no other weight)
+std::atomic<bool> g_font_ok{false}; // "tt_font": the game's Formula1 TV Bold
+std::atomic<bool> g_reg_ok{false};  // 2.0: "tt_reg": the game's Formula1 Display Regular
+std::atomic<bool> g_show_key{false};     // 2.0: the show-card key was pressed
+std::atomic<bool> g_slot_visible{true};  // 2.0: the card slot is on in the HUD editor (else notifications speak)
 std::atomic<bool> g_badge_ok{false};
 std::atomic<bool> g_tyre_ok{false}; // 1.2.1: "tt_tyre" holds the game's icon for the teammate's fitted tyre
 std::atomic<int> g_tyre_look{0};    // 1.2.1: else a tt::look_code from the icon's compound name
@@ -264,12 +275,17 @@ bool read_name(uint32_t vehicle)
     if (!full || full->empty())
         return false;
     bool reversed = false;
+    std::string identity_first;
     if (auto d = live::car_detail(vehicle))
-        if (auto who = live::driver_identity(*d); who && who->name_reversed && !who->last_name.empty()) {
-            std::string first_word = full->substr(0, full->find(' '));
-            reversed = tt::upper_latin1(first_word) == tt::upper_latin1(who->last_name);
+        if (auto who = live::driver_identity(*d)) {
+            identity_first = who->first_name;
+            if (who->name_reversed && !who->last_name.empty()) {
+                std::string first_word = full->substr(0, full->find(' '));
+                reversed = tt::upper_latin1(first_word) == tt::upper_latin1(who->last_name);
+            }
         }
     g.name = tt::split_name(*full, reversed);
+    tt::fill_first(g.name, identity_first); // 2.0: one-word display names ("Latifi")
     tlog("teammate name: %s%s", full->c_str(), reversed ? " (family name first)" : "");
     return true;
 }
@@ -422,10 +438,13 @@ void frame_inner(PaintView &view)
         g.have_name = false;
         g.name = {};
         g.next_name_try = 0;
+        g.next_first_try = 0;
+        g.first_tries = 0;
+        g.first_logged = false;
         g.logged_needed[0] = g.logged_needed[1] = ~0ull;
         g.udp_colour = 0;
         g.fx = {};
-        g.popup = {};
+        g.show.reset();
     }
     if (g.udp_colour == 0)
         if (auto d = live::car_detail(tm_id))
@@ -434,6 +453,23 @@ void frame_inner(PaintView &view)
     if (!g.have_name && g.clock >= g.next_name_try) {
         g.next_name_try = g.clock + kNameRetry;
         g.have_name = read_name(tm_id);
+    }
+    // 2.0: the driver record often arrives after the name; a one-word name ("LATIFI") takes its first name
+    // from the record once it does (tried once a second, for up to a minute).
+    if (g.have_name && g.name.first.empty() && g.first_tries < 60 && g.clock >= g.next_first_try) {
+        g.next_first_try = g.clock + kNameRetry;
+        ++g.first_tries;
+        if (auto d = live::car_detail(tm_id))
+            if (auto who = live::driver_identity(*d)) {
+                tt::fill_first(g.name, who->first_name);
+                g.first_tries = 60; // the record is in: whatever it says stands
+                g.first_logged = true;
+                tlog("teammate first name: %s", g.name.first.empty() ? "none in the driver record" : g.name.first.c_str());
+            }
+        if (g.first_tries == 60 && g.name.first.empty() && !g.first_logged) {
+            g.first_logged = true;
+            tlog("teammate first name: none (no single driver record for this car, as with added drivers sharing an id)");
+        }
     }
     log_needed_bits(0, "player", uint32_t(s.player));
     log_needed_bits(1, "teammate", tm_id);
@@ -444,15 +480,23 @@ void frame_inner(PaintView &view)
     }
     if (f9) {
         g.force_until = g.clock + kForceSeconds;
-        std::string detail = tt::toast_detail(g.name.surname, tt::Status::pit_box, true);
-        hud::Result r = hud::toast("TEAMMATE IN PIT LANE", detail, 4);
-        tlog("F9 test: fake teammate pit stop for %.0f s, toast %s", kForceSeconds, hud::name(r));
+        g.show.fire(tt::Tag::double_stack, g.clock);
+        if (!g_slot_visible) {
+            std::string detail = tt::toast_detail(g.name.surname, tt::Status::pit_box, true);
+            hud::Result r = hud::toast("TEAMMATE IN PIT LANE", detail, 4);
+            tlog("F9 test: fake teammate pit stop for %.0f s, toast %s", kForceSeconds, hud::name(r));
+        } else
+            tlog("F9 test: fake teammate pit stop for %.0f s, DOUBLE STACK card", kForceSeconds);
     }
 
-    if (out.fire_toast) {
-        std::string detail = tt::toast_detail(g.name.surname, out.teammate_status, false);
-        hud::Result r = hud::toast("TEAMMATE IN PIT LANE", detail, 4);
-        tlog("toast \"%s\": %s", detail.c_str(), hud::name(r));
+    if (out.fire_toast) { // the double-stack warning: the card says it, or the game's notification when it's hidden
+        g.show.fire(tt::Tag::double_stack, g.clock);
+        if (!g_slot_visible) {
+            std::string detail = tt::toast_detail(g.name.surname, out.teammate_status, false);
+            hud::Result r = hud::toast("TEAMMATE IN PIT LANE", detail, 4);
+            tlog("toast \"%s\": %s", detail.c_str(), hud::name(r));
+        } else
+            tlog("double-stack warning: DOUBLE STACK card");
     }
 
     const tt::CarView *me = nullptr, *tm = nullptr;
@@ -494,13 +538,17 @@ void frame_inner(PaintView &view)
         bi.tm_in_pits = tm->pit_status != 0;
         bi.safety_car = sc == live::SafetyCar::safety_car || sc == live::SafetyCar::virtual_safety_car;
         if (auto bt = g.battle.step(g.clock, bi)) {
+            g.show.fire(tt::tag_for_battle(bt->title), g.clock);
             char detail[64];
             if (bt->title.find("PASSED") != std::string::npos)
                 std::snprintf(detail, sizeof detail, "%s - NOW P%d", g.name.surname.c_str(), bt->tm_pos);
             else
                 std::snprintf(detail, sizeof detail, "%s", g.name.surname.c_str());
-            hud::Result hr = hud::toast(bt->title.c_str(), detail, 4);
-            tlog("battle alert \"%s\" (%s): %s", bt->title.c_str(), detail, hud::name(hr));
+            if (!g_slot_visible) {
+                hud::Result hr = hud::toast(bt->title.c_str(), detail, 4);
+                tlog("battle alert \"%s\" (%s): %s", bt->title.c_str(), detail, hud::name(hr));
+            } else
+                tlog("battle alert \"%s\" (%s): card", bt->title.c_str(), detail);
         }
     }
     std::optional<std::string> score;
@@ -575,14 +623,22 @@ void frame_inner(PaintView &view)
         r.score = recap_score;
         view.model.recap = r;
     }
-    bool radio_only = std::string_view(card_mode) == "radio";
+    bool always = std::string_view(card_mode) == "always";
     if (int said = g_radio_said.exchange(0)) {
         if (tt::answer_matches(said, tm->position)) {
-            g.popup.asked(g.clock);
-            tlog("radio: teammate status answered (P%d)%s", said, radio_only ? ", card shown" : "");
+            g.show.fire(tt::Tag::tyres, g.clock);
+            tlog("radio: teammate status answered (P%d), TYRES card", said);
         }
     }
-    view.have = out.card && (recap_on || g.popup.shown(g.clock, radio_only, view.model, tt::is_race(s.type)));
+    if (g_show_key.exchange(false)) {
+        g.show.fire(tt::Tag::tyres, g.clock);
+        tlog("show-card key: TYRES card");
+    }
+    g.show.hold(tt::Tag::pit_lane, view.model.chip == tt::ChipKind::amber, g.clock);
+    auto pop = g.show.step(g.clock, always);
+    view.tag = pop.tag;
+    view.reveal = recap_on ? 1.0f : pop.reveal;
+    view.have = out.card && (recap_on || pop.on);
     view.udp_colour = g.udp_colour;
 
     if (kStateLines && g.clock >= g.next_state_line) {
@@ -605,11 +661,14 @@ void paint(SwoftyPaint *p, void *)
         named = hs::declare(kCardSlot) == hs::Result::ok;
     if (kTestBuild && ov::v3() && ov::input(p).key_pressed(kVkF9))
         g_f9 = true;
+    if (uint32_t vk = tt::show_key_vk(show_key); vk && ov::v3() && ov::input(p).key_pressed(vk))
+        g_show_key = true;
 
     float w = 0, h = 0;
     ov::size(p, &w, &h);
     hs::Placement at;
     hs::get(kCardSlot, w, h, at);
+    g_slot_visible = at.visible;
 
     PaintView view;
     {
@@ -621,10 +680,14 @@ void paint(SwoftyPaint *p, void *)
     bool hud_ok = tt::hud_ok_for(view.hud_visible, view.hidden_by, view.model.recap.has_value());
     if (!tt::card_visible(at.visible, at.editor_open, hud_ok, view.have))
         return;
-    const tt::CardModel model = (at.editor_open && !view.have) ? tt::sample_card() : view.model;
+    bool sample = at.editor_open && !view.have;
+    const tt::CardModel model = sample ? tt::sample_card() : view.model;
+    tt::Tag tag = sample ? tt::Tag::teammate : view.tag;
+    float reveal = at.editor_open ? 1.0f : view.reveal; // while editing, the card shows whole
 
     tt::DrawRes res;
     res.font = g_font_ok ? std::string_view("tt_font") : std::string_view();
+    res.reg = g_reg_ok ? std::string_view("tt_reg") : std::string_view();
     res.style = tt::parse_style(card_style);
     res.badge = g_badge_ok;
     res.tyre_icon = g_tyre_ok;
@@ -639,7 +702,7 @@ void paint(SwoftyPaint *p, void *)
             bw = b->w;
             bh = b->h;
         }
-    tt::draw_card(p, tt::layout_card(x, y, bw, bh), model, res, at.opacity);
+    tt::draw_card(p, x, y, bw, bh, model, res, tag, reveal, at.opacity);
 }
 
 // ---- Assets: the game's own font and the teammate's badge, read from the player's install ----
@@ -881,6 +944,7 @@ void assets_thread()
                 tlog("font: this launcher's overlay has no font loading (v5); using the built-in font");
             else {
                 g_font_ok = try_font("eaid://ui_package/art/fonts/formula1-tv-600_bold_web.font", "tt_font");
+                g_reg_ok = try_font("eaid://ui_package/art/fonts/formula1_cyrgrk-display-reg-web.font", "tt_reg");
             }
         }
         uint64_t want = g_badge_want;
@@ -943,9 +1007,11 @@ void on_radio_line(const sp::events::Line &l)
 
 SWOFTY_ON_LOAD
 {
-    tlog("loaded (race HUD notifications %s, double-stack warning %s, card style %s)",
+    tlog("loaded (race HUD notifications %s, double-stack warning %s, card style %s, card %s, show-card key %.*s)",
          hud::available() ? "on" : "off", pit_warning ? "on" : "off",
-         tt::parse_style(card_style) == tt::CardStyle::broadcast ? "broadcast" : "native");
+         tt::parse_style(card_style) == tt::CardStyle::broadcast ? "broadcast" : "native",
+         std::string_view(card_mode) == "always" ? "always" : "pop-up", int(std::string_view(show_key).size()),
+         std::string_view(show_key).data());
     swofty::events::Result r = swofty::events::on_frame(frame);
     if (r != swofty::events::Result::ok)
         tlog("frame callback not registered (%d)", int(r));
