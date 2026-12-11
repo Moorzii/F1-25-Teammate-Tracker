@@ -7,7 +7,7 @@
 namespace tt {
 
 // What the card is about right now. The tag names the event; the card's contents follow from it.
-enum class Tag { teammate, tyres, pit_lane, closing, passed_you, you_passed, double_stack };
+enum class Tag { teammate, tyres, pit_lane, closing, passed_you, you_passed, box_occupied, double_stack };
 
 inline int tag_rank(Tag t)
 {
@@ -18,7 +18,8 @@ inline int tag_rank(Tag t)
     case Tag::closing:
     case Tag::passed_you:
     case Tag::you_passed: return 3;
-    case Tag::double_stack: return 4;
+    case Tag::box_occupied: return 4;
+    case Tag::double_stack: return 5;
     }
     return 0;
 }
@@ -111,6 +112,7 @@ inline TagLook tag_look(Tag t)
     case Tag::closing: return {"CLOSING", kTagYellow, kInkBlack};
     case Tag::passed_you: return {"PASSED YOU", kTagRed, kInkWhite};
     case Tag::you_passed: return {"YOU PASSED", kTagGreen, kInkWhite};
+    case Tag::box_occupied: return {"BOX OCCUPIED", kBadAmber, kInkBlack};
     case Tag::double_stack: return {"DOUBLE STACK", kTagRed, kInkWhite};
     }
     return {"TEAMMATE", kTagYellow, kInkBlack};
@@ -185,8 +187,11 @@ inline std::vector<Cell> bc_cells(const CardModel &m, Tag t)
         c.push_back({"GAP:", m.gap_figure, t == Tag::passed_you ? kTagRed : kGoodGreen});
         c.push_back({"NOW:", m.pos});
         break;
-    case Tag::double_stack:
-        c.push_back({"TEAMMATE:", "IN THE BOX", kTagRed});
+    case Tag::box_occupied: // heading for the pit entry while the teammate is in the pits
+        c.push_back({"TEAMMATE:", "IN THE BOX", kBadAmber});
+        break;
+    case Tag::double_stack: // both cars in the pit lane
+        c.push_back({"BOTH CARS:", "IN THE PIT LANE", kTagRed});
         break;
     }
     return c;
@@ -241,6 +246,20 @@ inline uint32_t show_key_vk(std::string_view v)
 {
     return v == "f5" ? 0x74u : v == "f6" ? 0x75u : v == "f8" ? 0x77u : 0u;
 }
+
+// 2.0.1: DOUBLE STACK fires once each time both cars are in the pit lane together, whoever came in second.
+struct DoubleStack {
+    bool step(bool me_in_lane, bool tm_in_lane)
+    {
+        bool both = me_in_lane && tm_in_lane, fire = both && !was_;
+        was_ = both;
+        return fire;
+    }
+    void reset() { was_ = false; }
+
+  private:
+    bool was_ = false;
+};
 
 // ---- Geometry (design units are 1080p pixels) ----
 

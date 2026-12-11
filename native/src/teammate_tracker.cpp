@@ -58,10 +58,10 @@ namespace {
 
 // BUILD_TEST.bat defines TT_TEST_BUILD: the tag names the test build and the 10 s state lines are on.
 #ifdef TT_TEST_BUILD
-constexpr const char *kVersion = "v2.0.0-tb4";
+constexpr const char *kVersion = "v2.0.1-tb1";
 constexpr bool kStateLines = true;
 #else
-constexpr const char *kVersion = "v2.0.0";
+constexpr const char *kVersion = "v2.0.1";
 constexpr bool kStateLines = false;
 #endif
 #ifdef TT_TEST_BUILD
@@ -106,6 +106,7 @@ struct State {
     int live_state = -1;                        // -1 not logged yet, 0 off, 1 on
     tt::CardFx fx;
     tt::CardShow show; // 2.0: the pop-up card
+    tt::DoubleStack dstack; // 2.0.1: both cars in the pit lane
     double force_until = 0;                     // test builds: F9's fake pit stop
     uint32_t udp_colour = 0;                    // the teammate's livery colour from UDP, 0 none
     // 1.1: the career head-to-head and the pace trend
@@ -480,23 +481,23 @@ void frame_inner(PaintView &view)
     }
     if (f9) {
         g.force_until = g.clock + kForceSeconds;
-        g.show.fire(tt::Tag::double_stack, g.clock);
+        g.show.fire(tt::Tag::box_occupied, g.clock);
         if (!g_slot_visible) {
             std::string detail = tt::toast_detail(g.name.surname, tt::Status::pit_box, true);
             hud::Result r = hud::toast("TEAMMATE IN PIT LANE", detail, 4);
             tlog("F9 test: fake teammate pit stop for %.0f s, toast %s", kForceSeconds, hud::name(r));
         } else
-            tlog("F9 test: fake teammate pit stop for %.0f s, DOUBLE STACK card", kForceSeconds);
+            tlog("F9 test: fake teammate pit stop for %.0f s, BOX OCCUPIED card", kForceSeconds);
     }
 
-    if (out.fire_toast) { // the double-stack warning: the card says it, or the game's notification when it's hidden
-        g.show.fire(tt::Tag::double_stack, g.clock);
+    if (out.fire_toast) { // the early warning: the card says BOX OCCUPIED, or the game's notification when it's hidden
+        g.show.fire(tt::Tag::box_occupied, g.clock);
         if (!g_slot_visible) {
             std::string detail = tt::toast_detail(g.name.surname, out.teammate_status, false);
             hud::Result r = hud::toast("TEAMMATE IN PIT LANE", detail, 4);
             tlog("toast \"%s\": %s", detail.c_str(), hud::name(r));
         } else
-            tlog("double-stack warning: DOUBLE STACK card");
+            tlog("double-stack warning: BOX OCCUPIED card");
     }
 
     const tt::CarView *me = nullptr, *tm = nullptr;
@@ -515,12 +516,24 @@ void frame_inner(PaintView &view)
     }
     view.model = tt::build_card(*me, shown, s.track_length_m, g.name, g.clock, g.fx);
 
+    // 2.0.1: DOUBLE STACK once both cars are in the pit lane together (the F9 test stop counts).
+    if (g.dstack.step(me->pit_status != 0, shown.has_pit_lane && shown.pit_status != 0) && pit_warning &&
+        (tt::is_race(s.type) || kTestBuild)) {
+        g.show.fire(tt::Tag::double_stack, g.clock);
+        if (!g_slot_visible) {
+            hud::Result r = hud::toast("DOUBLE STACK", g.name.surname.c_str(), 4);
+            tlog("double stack: both cars in the pit lane, toast %s", hud::name(r));
+        } else
+            tlog("double stack: both cars in the pit lane, DOUBLE STACK card");
+    }
+
     // 1.1: the pace trend, and in a career the head-to-head.
     if (g.trend_generation != s.generation || g.trend_teammate != tm_id) {
         g.trend_generation = s.generation;
         g.trend_teammate = tm_id;
         g.trend.reset();
         g.battle.reset();
+        g.dstack.reset();
     }
     auto sc = live::safety_car(*session);
     g.trend.step(*me, *tm, sc != live::SafetyCar::none); // unknown counts as a safety car: no trend without the data

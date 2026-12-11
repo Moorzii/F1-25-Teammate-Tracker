@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "moorzii.teammate-tracker",
   "name": "Teammate Tracker",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "author": "Moorzii",
   "description": "A card that pops up when something happens with your teammate: they pit, you're battling or one of you passes, a double stack is coming, or you ask your engineer. Drawn in the game's own style, as part of the timing tower or as a TV broadcast graphic, with tyres, gap, the race result and a career head-to-head.",
   "license": "MIT",
@@ -34,7 +34,7 @@
       "id": "pit_warning",
       "type": "toggle",
       "label": "Double-stack warning",
-      "description": "Warn you when you're coming up to the pit entry while your teammate is in the pits: the card pops up with DOUBLE STACK (or a race notification if you've hidden the card).",
+      "description": "Warn you when you're coming up to the pit entry while your teammate is in the pits (BOX OCCUPIED), and tell you when you're both in the pit lane (DOUBLE STACK). As race notifications if you've hidden the card.",
       "default": true,
       "binds": "native"
     },

@@ -221,3 +221,29 @@ TEST(first_name_from_identity)
     fill_first(k, "latifi"); // the identity's first name is the surname again: nothing to add
     CHECK(k.first.empty());
 }
+
+// 2.0.1: the early warning is BOX OCCUPIED; DOUBLE STACK only once both cars are in the pit lane.
+TEST(box_occupied_look_and_rank)
+{
+    CHECK(tag_look(Tag::box_occupied).text == "BOX OCCUPIED");
+    CHECK(tag_rank(Tag::box_occupied) > tag_rank(Tag::passed_you));
+    CHECK(tag_rank(Tag::double_stack) > tag_rank(Tag::box_occupied));
+    auto c = bc_cells(card_for_cells(), Tag::box_occupied);
+    CHECK(c.size() == 1 && c[0].label == "TEAMMATE:" && c[0].value == "IN THE BOX");
+    auto d = bc_cells(card_for_cells(), Tag::double_stack);
+    CHECK(d.size() == 1 && d[0].label == "BOTH CARS:" && d[0].value == "IN THE PIT LANE");
+    CHECK(native_head(card_for_cells(), Tag::box_occupied).band);
+}
+
+TEST(double_stack_when_both_in_the_lane)
+{
+    DoubleStack d;
+    CHECK(!d.step(false, true)); // teammate in, you out on track: no double stack
+    CHECK(d.step(true, true));   // you come in while they're still in: fires once
+    CHECK(!d.step(true, true));
+    CHECK(!d.step(false, false));
+    CHECK(!d.step(true, false)); // you alone in the lane
+    CHECK(d.step(true, true));   // they come in while you're in: fires
+    d.reset();
+    CHECK(d.step(true, true));
+}

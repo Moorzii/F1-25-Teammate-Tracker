@@ -22,10 +22,11 @@ The card wipes in for about 8 seconds, then out. Each time it says what it's abo
 - **TYRES**: when your engineer answers a teammate status request, or you press the show-card key. Their compound, laps on it and wear.
 - **IN PIT LANE**: for the whole of your teammate's stop, then **TEAMMATE** with the gap when they rejoin.
 - **CLOSING**, **PASSED YOU**, **YOU PASSED**: battle alerts, when the gap drops under a second and when one of you passes the other. Quiet on lap 1, under a safety car and around pit stops.
-- **DOUBLE STACK**: when you're coming up to the pit entry while your teammate is in the pits.
+- **BOX OCCUPIED**: when you're coming up to the pit entry while your teammate is in the pits, in case you were about to box.
+- **DOUBLE STACK**: when you're both in the pit lane together.
 - **RACE RESULT**: at the flag, both finishing places and best laps (and the head-to-head score in a career).
 
-A more urgent card isn't interrupted by a less urgent one: the double-stack warning beats a battle, which beats the pit lane, which beats a tyre request.
+A more urgent card isn't interrupted by a less urgent one: a double stack beats BOX OCCUPIED, which beats a battle, which beats the pit lane, which beats a tyre request.
 
 ## Settings
 
@@ -33,12 +34,13 @@ A more urgent card isn't interrupted by a less urgent one: the double-stack warn
 - **Show-card key**: *Off* (default), *F5*, *F6* or *F8*: pops up the TYRES card whenever you want.
 - **Card style**: *Native* (default): one more block of the game's timing tower, with a coloured band for each event, as the game's own YELLOW FLAG. *Broadcast*: a TV-style one-driver card, at home next to broadcast overlays.
 - **Battle alerts** (on): the CLOSING, PASSED YOU and YOU PASSED cards.
-- **Double-stack warning** (on): the DOUBLE STACK card.
+- **Double-stack warning** (on): the BOX OCCUPIED and DOUBLE STACK cards.
 - **Card position**: *HUD editor* (default) uses the spot you set in the game's HUD customisation; or pick *Beside the timing tower*, *Bottom left*, *Right side* or *Bottom centre*. Size, opacity and on/off still come from HUD customisation.
 - **Career head-to-head** (on): in Driver Career and My Team, a season score against your teammate. Qualifying goes to whoever starts the main race ahead; the race to whoever finishes ahead (a finisher beats a retirement). Saved per career, reset each season. The card shows it alternately with your championship points against your teammate's.
 
 ## Changelog
 
+- **2.0.1**: the early warning on the way to the pit entry now says BOX OCCUPIED (your teammate is in the pits, whether or not you stop); DOUBLE STACK shows only when you're both in the pit lane.
 - **2.0.0**: a new card. It pops up when something happens (your teammate pits, battles, passes, a double stack, a radio request or the new show-card key) and wipes away again, instead of staying on screen; *Always* keeps it up. Both styles are redrawn in the game's own grammar: Native as one more block of the timing tower with a coloured band for each event, Broadcast as a TV-style one-driver card. Battle alerts and the double-stack warning are on the card (game notifications only when the card is switched off). The card uses the game's Formula1 Display font as well as Formula1 TV. A level gap reads +/-, as on the game's tower.
 - **1.3.1**: tyre wear stays on the card while the pace trend is showing (the trend shortens to its figure, such as 2.5/LAP, when the row is tight).
 - **1.3.0**: battle alerts: a race notification when you and your teammate are within a second of each other, and when one of you passes the other.
