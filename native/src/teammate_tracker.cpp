@@ -58,10 +58,10 @@ namespace {
 
 // BUILD_TEST.bat defines TT_TEST_BUILD: the tag names the test build and the 10 s state lines are on.
 #ifdef TT_TEST_BUILD
-constexpr const char *kVersion = "v2.0.1-tb1";
+constexpr const char *kVersion = "v2.1.0-tb1";
 constexpr bool kStateLines = true;
 #else
-constexpr const char *kVersion = "v2.0.1";
+constexpr const char *kVersion = "v2.1.0";
 constexpr bool kStateLines = false;
 #endif
 #ifdef TT_TEST_BUILD
@@ -72,6 +72,7 @@ constexpr bool kTestBuild = false;
 constexpr double kStateEvery = 10.0; // seconds between state lines (test builds)
 constexpr double kForceSeconds = 10.0; // F9 in test builds: a fake teammate pit stop this long
 constexpr uint32_t kVkF9 = 0x78;
+constexpr uint32_t kVkF10 = 0x79; // 2.1 test builds: fire TEAMMATE OUT
 constexpr uint32_t kNeutral = 0x8A8A96FFu;
 
 // The card's own row in the game's HUD customisation; the same id, rect and anchor as hud/slots.json.
@@ -107,6 +108,8 @@ struct State {
     tt::CardFx fx;
     tt::CardShow show; // 2.0: the pop-up card
     tt::DoubleStack dstack; // 2.0.1: both cars in the pit lane
+    tt::PacePrompt pace;    // 2.1: the PACE card every five laps
+    tt::OutWatch outw;      // 2.1: TEAMMATE OUT when they retire
     double force_until = 0;                     // test builds: F9's fake pit stop
     uint32_t udp_colour = 0;                    // the teammate's livery colour from UDP, 0 none
     // 1.1: the career head-to-head and the pace trend
@@ -144,6 +147,7 @@ struct PaintView {
 std::mutex g_view_mu;
 PaintView g_view;
 std::atomic<bool> g_f9{false};
+std::atomic<bool> g_f10{false};
 std::atomic<int> g_radio_said{0}; // the N of the engineer's last "They're Nth", 0 none
 std::atomic<uint64_t> g_badge_want{~0ull}; // generation << 32 | teammate vehicle: whose badge to load
 std::atomic<bool> g_font_ok{false}; // "tt_font": the game's Formula1 TV Bold
@@ -389,6 +393,7 @@ void frame(double dt, void *)
 void frame_inner(PaintView &view)
 {
     bool f9 = kTestBuild && g_f9.exchange(false);
+    bool f10 = kTestBuild && g_f10.exchange(false);
     auto session = live::available() ? live::session() : std::nullopt;
     int on = session ? 1 : 0;
     if (on != g.live_state) {
@@ -534,6 +539,8 @@ void frame_inner(PaintView &view)
         g.trend.reset();
         g.battle.reset();
         g.dstack.reset();
+        g.pace.reset();
+        g.outw.reset();
     }
     auto sc = live::safety_car(*session);
     g.trend.step(*me, *tm, sc != live::SafetyCar::none); // unknown counts as a safety car: no trend without the data
@@ -621,6 +628,20 @@ void frame_inner(PaintView &view)
         header = tt::header_pick(score ? *score : std::string(), pts_text, g.clock);
     tt::apply_extras(view.model, header, g.trend.per_lap());
 
+    // 2.1: PACE every five of your laps once the trend is known, and TEAMMATE OUT when they retire.
+    // Only while you're racing: after your flag the game simulates the rest of the field.
+    if ((tt::is_race(s.type) || kTestBuild) && me->result_status == 2) {
+        if (g.pace.step(int(me->laps_completed), view.model.has_pace)) {
+            g.show.fire(tt::Tag::pace, g.clock);
+            tlog("pace: you %s over the last 3 clean laps, PACE card", tt::pace_text(view.model.per_lap).c_str());
+        }
+        if (g.outw.step(tm->result_status) || f10) {
+            g.show.fire(tt::Tag::teammate_out, g.clock);
+            tlog("%steammate out on lap %d (result status %d), TEAMMATE OUT card", f10 ? "F10 test: " : "",
+                 view.model.lap_now, int(tm->result_status));
+        }
+    }
+
     // 1.2: the race recap, 10 s from the moment both of you are done.
     if (tt::is_race(s.type) && g.recap.step(g.clock, s.generation, me->result_status >= 3 && tm->result_status >= 3))
         tlog("recap: you %s, teammate %s", tt::finish_text(me->result_status, me->position).c_str(),
@@ -647,7 +668,8 @@ void frame_inner(PaintView &view)
         g.show.fire(tt::Tag::tyres, g.clock);
         tlog("show-card key: TYRES card");
     }
-    g.show.hold(tt::Tag::pit_lane, view.model.chip == tt::ChipKind::amber, g.clock);
+    g.show.hold(tt::Tag::pit_lane, view.model.chip == tt::ChipKind::amber, g.clock,
+                view.model.chip == tt::ChipKind::green);
     auto pop = g.show.step(g.clock, always);
     view.tag = pop.tag;
     view.reveal = recap_on ? 1.0f : pop.reveal;
@@ -674,6 +696,8 @@ void paint(SwoftyPaint *p, void *)
         named = hs::declare(kCardSlot) == hs::Result::ok;
     if (kTestBuild && ov::v3() && ov::input(p).key_pressed(kVkF9))
         g_f9 = true;
+    if (kTestBuild && ov::v3() && ov::input(p).key_pressed(kVkF10))
+        g_f10 = true;
     if (uint32_t vk = tt::show_key_vk(show_key); vk && ov::v3() && ov::input(p).key_pressed(vk))
         g_show_key = true;
 
@@ -1033,7 +1057,7 @@ SWOFTY_ON_LOAD
     } else {
         ov::Result pr = ov::on_paint(paint);
         tlog("card paint callback %s, hud slot %s%s", ov::name(pr), hs::available() ? "on" : "off",
-             kTestBuild ? ", F9 test key on, practice and qualifying count" : "");
+             kTestBuild ? ", F9 and F10 test keys on, practice and qualifying count" : "");
     }
     std::thread(assets_thread).detach();
 #ifdef TT_HAVE_SPEECH

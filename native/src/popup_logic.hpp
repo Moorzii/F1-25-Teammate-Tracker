@@ -7,14 +7,20 @@
 namespace tt {
 
 // What the card is about right now. The tag names the event; the card's contents follow from it.
-enum class Tag { teammate, tyres, pit_lane, closing, passed_you, you_passed, box_occupied, double_stack };
+enum class Tag {
+    teammate, tyres, pit_lane, closing, passed_you, you_passed, box_occupied, double_stack,
+    pace, rejoined, teammate_out // 2.1
+};
 
 inline int tag_rank(Tag t)
 {
     switch (t) {
-    case Tag::teammate: return 0;
+    case Tag::teammate:
+    case Tag::pace: return 0; // never over a card you asked for
     case Tag::tyres: return 1;
-    case Tag::pit_lane: return 2;
+    case Tag::pit_lane:
+    case Tag::rejoined: return 2;
+    case Tag::teammate_out:
     case Tag::closing:
     case Tag::passed_you:
     case Tag::you_passed: return 3;
@@ -45,7 +51,8 @@ struct CardShow {
         until_ = now + kShowSeconds;
     }
 
-    void hold(Tag t, bool on, double now)
+    // back_out: the hold ended with the teammate back on track; false when they finished or retired in there.
+    void hold(Tag t, bool on, double now, bool back_out = true)
     {
         if (on) {
             if (!holding_ && !shown(now))
@@ -54,7 +61,12 @@ struct CardShow {
             held_ = t;
         } else if (holding_) {
             holding_ = false;
-            fire(Tag::teammate, now);
+            if (back_out)
+                fire(Tag::rejoined, now); // 2.1: the stop's end says where they came out
+            else if (!(now < until_)) {
+                fired_ = held_;
+                until_ = now + kWipeOut;
+            }
         }
     }
 
@@ -96,7 +108,8 @@ struct CardShow {
 
 inline constexpr uint32_t kTagYellow = 0xFFC800FFu, kBandYellow2 = 0xFAD200FFu, kTagRed = 0xE11E28FFu,
                           kTagGreen = 0x2EB84AFFu, kInkWhite = 0xFFFFFFFFu, kInkBlack = 0x0F0F14FFu,
-                          kGoodGreen = 0x3CD25AFFu, kBadAmber = 0xF5A623FFu;
+                          kGoodGreen = 0x3CD25AFFu, kBadAmber = 0xF5A623FFu, kOutGrey = 0x5A6270FFu,
+                          kOutText = 0xB4BAC6FFu;
 
 struct TagLook {
     std::string text;
@@ -113,9 +126,21 @@ inline TagLook tag_look(Tag t)
     case Tag::passed_you: return {"PASSED YOU", kTagRed, kInkWhite};
     case Tag::you_passed: return {"YOU PASSED", kTagGreen, kInkWhite};
     case Tag::box_occupied: return {"BOX OCCUPIED", kBadAmber, kInkBlack};
+    case Tag::pace: return {"PACE", kTagYellow, kInkBlack};
+    case Tag::rejoined: return {"REJOINED", kTagYellow, kInkBlack};
+    case Tag::teammate_out: return {"TEAMMATE OUT", kOutGrey, kInkWhite};
     case Tag::double_stack: return {"DOUBLE STACK", kTagRed, kInkWhite};
     }
     return {"TEAMMATE", kTagYellow, kInkBlack};
+}
+
+// Broadcast writes the tag as text on a dark panel, where the TEAMMATE OUT band's grey would be unreadable.
+inline TagLook bc_tag_look(Tag t)
+{
+    TagLook l = tag_look(t);
+    if (t == Tag::teammate_out)
+        l.rgba = kOutText;
+    return l;
 }
 
 // The compound's colour (the tyre letter as the card shows it), white when unknown.
@@ -149,6 +174,16 @@ inline uint32_t gap_rgba(const CardModel &m)
         return kInkWhite;
     bool tm_behind = m.gap_label.rfind("BEHIND", 0) == 0;
     return (tm_behind ? m.trend_up : !m.trend_up) ? kGoodGreen : kBadAmber;
+}
+
+// 2.1: the pace trend in words, from your side. per_lap is positive when the teammate is faster.
+inline std::string pace_text(float per_lap)
+{
+    if (std::fabs(per_lap) < 0.05f)
+        return "LEVEL";
+    char buf[32];
+    std::snprintf(buf, sizeof buf, "%.1fs/LAP %s", std::fabs(per_lap), per_lap < 0 ? "FASTER" : "SLOWER");
+    return buf;
 }
 
 // Broadcast: the label-and-value cells under the tag, as the overlay's "STARTED: 8TH  NOW: 2ND".
@@ -187,6 +222,23 @@ inline std::vector<Cell> bc_cells(const CardModel &m, Tag t)
         c.push_back({"GAP:", m.gap_figure, t == Tag::passed_you ? kTagRed : kGoodGreen});
         c.push_back({"NOW:", m.pos});
         break;
+    case Tag::pace: // one cell: the words are long for this space
+        if (!m.has_pace || std::fabs(m.per_lap) < 0.05f)
+            c.push_back({"YOU TWO:", "LEVEL"});
+        else {
+            char buf[24];
+            std::snprintf(buf, sizeof buf, "%.1fs/LAP", std::fabs(m.per_lap));
+            c.push_back({m.per_lap < 0 ? "FASTER BY:" : "SLOWER BY:", buf, m.per_lap < 0 ? kGoodGreen : kBadAmber});
+        }
+        break;
+    case Tag::rejoined:
+        c.push_back({"GAP:", m.gap_figure, gap_rgba(m)});
+        if (m.tyre)
+            c.push_back({"TYRE:", std::string(1, m.tyre), compound_rgba(m.tyre)});
+        break;
+    case Tag::teammate_out:
+        c.push_back({"RETIRED:", "LAP " + std::to_string(m.lap_now)});
+        break;
     case Tag::box_occupied: // heading for the pit entry while the teammate is in the pits
         c.push_back({"TEAMMATE:", "IN THE BOX", kBadAmber});
         break;
@@ -221,6 +273,18 @@ inline NativeHead native_head(const CardModel &m, Tag t)
             h.sub += (h.sub.empty() ? "" : " · ") + std::string("WEAR ") + std::to_string(m.wear_pct) + "%";
         return h;
     }
+    if (t == Tag::pace) {
+        h.text = "PACE";
+        if (m.has_pace)
+            h.sub = std::fabs(m.per_lap) < 0.05f ? "LEVEL ON PACE" : "YOU " + pace_text(m.per_lap);
+        return h;
+    }
+    if (t == Tag::rejoined) {
+        h.text = "REJOINED";
+        if (m.stop_count > 0)
+            h.sub = "STOP " + std::to_string(m.stop_count);
+        return h;
+    }
     TagLook l = tag_look(t);
     h.band = true;
     h.text = l.text;
@@ -229,7 +293,10 @@ inline NativeHead native_head(const CardModel &m, Tag t)
     return h;
 }
 
-inline std::string native_gap_cell(const CardModel &m, Tag t) { return t == Tag::pit_lane ? "PIT" : m.gap_figure; }
+inline std::string native_gap_cell(const CardModel &m, Tag t)
+{
+    return t == Tag::pit_lane ? "PIT" : t == Tag::teammate_out ? "DNF" : m.gap_figure;
+}
 
 // The battle alert's title (BattleAlert, 1.3) as a tag. "YOU PASSED YOUR TEAMMATE" also contains "PASSED YOU".
 inline Tag tag_for_battle(std::string_view title)
@@ -259,6 +326,38 @@ struct DoubleStack {
 
   private:
     bool was_ = false;
+};
+
+// 2.1: the PACE card every five of your laps, once the trend is known.
+struct PacePrompt {
+    bool step(int laps_done, bool has_pace)
+    {
+        if (laps_done <= 0 || laps_done % 5 != 0 || laps_done == last_)
+            return false;
+        last_ = laps_done; // one look per lap count, known pace or not
+        return has_pace;
+    }
+    void reset() { last_ = -1; }
+
+  private:
+    int last_ = -1;
+};
+
+// 2.1: TEAMMATE OUT once, when the teammate goes from running to retired (DNF, DSQ, NC or retired). A car
+// already out when first seen announces nothing.
+struct OutWatch {
+    bool step(uint8_t result_status)
+    {
+        bool out = result_status >= 4 && result_status <= 7;
+        bool fire = out && seen_ && !was_out_;
+        seen_ = true;
+        was_out_ = out;
+        return fire;
+    }
+    void reset() { seen_ = was_out_ = false; }
+
+  private:
+    bool seen_ = false, was_out_ = false;
 };
 
 // ---- Geometry (design units are 1080p pixels) ----

@@ -594,6 +594,9 @@ struct CardModel {
     bool trend_up = false;        // the gap between you is growing
     std::optional<Recap> recap;   // 1.2: set while the race recap shows
     int tyre_laps = -1, wear_pct = -1, stop_count = 0; // 2.0: the same data as laps, wear and stops, as numbers
+    bool has_pace = false; // 2.1: the pace trend in seconds a lap, positive when the teammate is faster
+    float per_lap = 0;
+    int lap_now = 0;       // 2.1: the lap the teammate is on (laps completed + 1)
 };
 
 // Short-lived card cues, kept between frames.
@@ -662,6 +665,7 @@ inline CardModel build_card(const CarView &me, const CarView &tm, float track_le
     m.tyre_laps = tm.tyre_stint_laps;
     m.wear_pct = tm.worst_wear >= 0 ? int(std::lround(tm.worst_wear)) : -1;
     m.stop_count = tm.pit_stops;
+    m.lap_now = int(tm.laps_completed) + 1;
     m.status = status_label(st);
     m.chip = (st == Status::pit_lane || st == Status::pit_box) ? ChipKind::amber
              : (st == Status::out || st == Status::finished) ? ChipKind::grey

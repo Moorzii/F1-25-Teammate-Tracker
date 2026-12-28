@@ -20,13 +20,15 @@ If RivaTuner Statistics Server (MSI Afterburner) is running when the game starts
 The card wipes in for about 8 seconds, then out. Each time it says what it's about:
 
 - **TYRES**: when your engineer answers a teammate status request, or you press the show-card key. Their compound, laps on it and wear.
-- **IN PIT LANE**: for the whole of your teammate's stop, then **TEAMMATE** with the gap when they rejoin.
+- **IN PIT LANE**: for the whole of your teammate's stop, then **REJOINED** when they're back out: where they came out, the gap and their new tyres.
 - **CLOSING**, **PASSED YOU**, **YOU PASSED**: battle alerts, when the gap drops under a second and when one of you passes the other. Quiet on lap 1, under a safety car and around pit stops.
+- **PACE**: every five of your laps, once three clean laps are in: the gap and who's faster, such as *YOU 0.4s/LAP FASTER*.
+- **TEAMMATE OUT**: when your teammate retires, with the lap.
 - **BOX OCCUPIED**: when you're coming up to the pit entry while your teammate is in the pits, in case you were about to box.
 - **DOUBLE STACK**: when you're both in the pit lane together.
 - **RACE RESULT**: at the flag, both finishing places and best laps (and the head-to-head score in a career).
 
-A more urgent card isn't interrupted by a less urgent one: a double stack beats BOX OCCUPIED, which beats a battle, which beats the pit lane, which beats a tyre request.
+A more urgent card isn't interrupted by a less urgent one: a double stack beats BOX OCCUPIED, which beats a battle or TEAMMATE OUT, which beats the pit lane, which beats a tyre request, which beats PACE.
 
 ## Settings
 
@@ -40,6 +42,7 @@ A more urgent card isn't interrupted by a less urgent one: a double stack beats 
 
 ## Changelog
 
+- **2.1.0**: three new pop-ups. PACE every five laps (the pace trend is back: who's faster over the last three clean laps), REJOINED after your teammate's stop (where they came out, the gap and their tyres), and TEAMMATE OUT when they retire.
 - **2.0.1**: the early warning on the way to the pit entry now says BOX OCCUPIED (your teammate is in the pits, whether or not you stop); DOUBLE STACK shows only when you're both in the pit lane.
 - **2.0.0**: a new card. It pops up when something happens (your teammate pits, battles, passes, a double stack, a radio request or the new show-card key) and wipes away again, instead of staying on screen; *Always* keeps it up. Both styles are redrawn in the game's own grammar: Native as one more block of the timing tower with a coloured band for each event, Broadcast as a TV-style one-driver card. Battle alerts and the double-stack warning are on the card (game notifications only when the card is switched off). The card uses the game's Formula1 Display font as well as Formula1 TV. A level gap reads +/-, as on the game's tower.
 - **1.3.1**: tyre wear stays on the card while the pace trend is showing (the trend shortens to its figure, such as 2.5/LAP, when the row is tight).
@@ -59,4 +62,4 @@ Copy the Swofty SDK headers (`packages/sdk/include` from https://github.com/Swof
 zig c++ -target x86_64-windows-gnu -std=c++23 -O2 -Wall -Wextra -Inative/include -shared -s -o native/teammate_tracker.dll native/src/teammate_tracker.cpp
 ```
 
-Add `-DTT_TEST_BUILD` for a test build (radio line logging, 10 s state lines, F9 fake pit stop and double-stack card, practice and qualifying count). `tests/run.sh` runs the logic tests on any machine with clang.
+Add `-DTT_TEST_BUILD` for a test build (radio line logging, 10 s state lines, F9 fake pit stop, F10 TEAMMATE OUT, practice and qualifying count). `tests/run.sh` runs the logic tests on any machine with clang.

@@ -317,7 +317,7 @@ inline void bc_panel(ov::Paint *p, const Frame &F, const DrawRes &res, std::stri
 
 inline void draw_broadcast(ov::Paint *p, const Frame &F, const CardModel &m, const DrawRes &res, Tag tag)
 {
-    bc_panel(p, F, res, no_p(m.pos), m.first, m.surname, m.h2h, tag_look(tag), bc_cells(m, tag));
+    bc_panel(p, F, res, no_p(m.pos), m.first, m.surname, m.h2h, bc_tag_look(tag), bc_cells(m, tag));
 }
 
 inline void recap_broadcast(ov::Paint *p, const Frame &F, const Recap &r, const CardModel &m, const DrawRes &res)

@@ -48,7 +48,7 @@ TEST(show_pit_hold_then_rejoin)
     CHECK(c.step(30, false).tag == Tag::pit_lane && c.step(30, false).on);
     c.hold(Tag::pit_lane, false, 30);
     auto a = c.step(31, false);
-    CHECK(a.on && a.tag == Tag::teammate);
+    CHECK(a.on && a.tag == Tag::rejoined); // 2.1: the stop's end says REJOINED
     CHECK(!c.step(38.21, false).on);
 }
 
@@ -246,4 +246,141 @@ TEST(double_stack_when_both_in_the_lane)
     CHECK(d.step(true, true));   // they come in while you're in: fires
     d.reset();
     CHECK(d.step(true, true));
+}
+
+
+// ---- 2.1: PACE, REJOINED, TEAMMATE OUT ----
+
+TEST(pace_prompt_every_five_laps)
+{
+    PacePrompt p;
+    CHECK(!p.step(4, true));
+    CHECK(p.step(5, true));
+    CHECK(!p.step(5, true)); // once per lap count
+    CHECK(!p.step(9, true));
+    CHECK(!p.step(10, false)); // no pace known: skipped
+    CHECK(!p.step(11, true));
+    CHECK(p.step(15, true));
+    p.reset();
+    CHECK(p.step(15, true));
+}
+
+TEST(pace_words)
+{
+    CHECK(pace_text(-0.43f) == "0.4s/LAP FASTER"); // the teammate is slower: you're faster
+    CHECK(pace_text(0.27f) == "0.3s/LAP SLOWER");
+    CHECK(pace_text(0.03f) == "LEVEL");
+}
+
+TEST(pace_cells_and_head)
+{
+    CardModel m = card_for_cells();
+    m.has_pace = true;
+    m.per_lap = -0.43f;
+    auto c = bc_cells(m, Tag::pace);
+    // Broadcast has room for one long cell: who's faster, by how much
+    CHECK(c.size() == 1 && c[0].label == "FASTER BY:" && c[0].value == "0.4s/LAP" && c[0].rgba == kGoodGreen);
+    m.per_lap = 0.3f;
+    c = bc_cells(m, Tag::pace);
+    CHECK(c[0].label == "SLOWER BY:" && c[0].value == "0.3s/LAP" && c[0].rgba == kBadAmber);
+    m.per_lap = 0.0f;
+    CHECK(bc_cells(m, Tag::pace)[0].value == "LEVEL");
+    m.per_lap = 0.3f;
+    auto h = native_head(m, Tag::pace);
+    CHECK(!h.band && h.text == "PACE" && h.sub == "YOU 0.3s/LAP SLOWER");
+    CHECK(tag_look(Tag::pace).text == "PACE");
+}
+
+TEST(rejoined_cells_and_head)
+{
+    CardModel m = card_for_cells();
+    m.stop_count = 1;
+    m.tyre = 'H';
+    auto c = bc_cells(m, Tag::rejoined);
+    // the position is already the card's biggest text
+    CHECK(c.size() == 2 && c[0].label == "GAP:" && c[0].value == "+3.4" && c[1].label == "TYRE:" && c[1].value == "H");
+    auto h = native_head(m, Tag::rejoined);
+    CHECK(!h.band && h.text == "REJOINED" && h.sub == "STOP 1");
+    CHECK(tag_look(Tag::rejoined).text == "REJOINED");
+}
+
+TEST(teammate_out_cells_and_head)
+{
+    CardModel m = card_for_cells();
+    m.lap_now = 23;
+    auto c = bc_cells(m, Tag::teammate_out);
+    CHECK(c.size() == 1 && c[0].label == "RETIRED:" && c[0].value == "LAP 23");
+    auto h = native_head(m, Tag::teammate_out);
+    CHECK(h.band && h.text == "TEAMMATE OUT" && h.ink == kInkWhite);
+    CHECK(native_gap_cell(m, Tag::teammate_out) == "DNF");
+    CHECK(bc_tag_look(Tag::teammate_out).rgba == kOutText); // the band's grey is too dark as text
+    CHECK(bc_tag_look(Tag::passed_you).rgba == tag_look(Tag::passed_you).rgba);
+    CHECK(tag_rank(Tag::teammate_out) >= tag_rank(Tag::passed_you));
+}
+
+TEST(out_watch_fires_once_when_they_retire)
+{
+    OutWatch w;
+    CHECK(!w.step(2));
+    CHECK(w.step(7));  // running -> retired
+    CHECK(!w.step(7));
+    OutWatch late;
+    CHECK(!late.step(4)); // already out when first seen: nothing to announce
+    CHECK(!late.step(4));
+    OutWatch fin;
+    CHECK(!fin.step(2));
+    CHECK(!fin.step(3)); // finishing isn't retiring
+}
+
+TEST(pace_rank_lowest_after_teammate)
+{
+    CHECK(tag_rank(Tag::pace) <= tag_rank(Tag::tyres));
+    CardShow c;
+    c.fire(Tag::passed_you, 0);
+    c.fire(Tag::pace, 1); // a battle isn't cut short for a pace note
+    CHECK(c.step(2, false).tag == Tag::passed_you);
+}
+
+TEST(apply_extras_keeps_pace)
+{
+    CardModel m = card_for_cells();
+    m.gap_label = "BEHIND YOU";
+    apply_extras(m, std::nullopt, -0.43f);
+    CHECK(m.has_pace && m.per_lap < -0.4f);
+}
+
+TEST(build_card_lap_now)
+{
+    CarView me, tm;
+    me.vehicle = 0; me.position = 5;
+    tm.vehicle = 1; tm.position = 7; tm.laps_completed = 22;
+    CardFx fx;
+    CHECK(build_card(me, tm, 5000, NameParts{"A", "B"}, 0, fx).lap_now == 23);
+}
+
+TEST(pace_never_replaces_a_requested_tyres_card)
+{
+    CardShow c;
+    c.fire(Tag::tyres, 0);
+    c.fire(Tag::pace, 1);
+    CHECK(c.step(2, false).tag == Tag::tyres);
+}
+
+TEST(no_rejoined_when_the_stop_never_ends_on_track)
+{
+    CardShow c; // finished or retired in the pit lane: the card just wipes out
+    c.hold(Tag::pit_lane, true, 0);
+    c.hold(Tag::pit_lane, false, 20, false);
+    auto a = c.step(20.1, false);
+    CHECK(a.on && a.tag == Tag::pit_lane && a.reveal < 1);
+    CHECK(!c.step(20.3, false).on);
+}
+
+TEST(no_rejoined_keeps_a_card_already_up)
+{
+    CardShow c;
+    c.hold(Tag::pit_lane, true, 0);
+    c.fire(Tag::teammate_out, 20);
+    c.hold(Tag::pit_lane, false, 20, false);
+    CHECK(c.step(25, false).tag == Tag::teammate_out && c.step(25, false).on);
 }

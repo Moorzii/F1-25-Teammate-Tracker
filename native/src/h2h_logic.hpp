@@ -427,6 +427,10 @@ inline void apply_extras(CardModel &m, std::optional<std::string> h2h, std::opti
 {
     if (h2h)
         m.h2h = *h2h;
+    if (per_lap) { // 2.1: kept for the PACE card, whatever the gap label says
+        m.has_pace = true;
+        m.per_lap = *per_lap;
+    }
     bool behind = m.gap_label == "BEHIND YOU", ahead = m.gap_label == "AHEAD OF YOU";
     if (!per_lap || !(behind || ahead))
         return;
